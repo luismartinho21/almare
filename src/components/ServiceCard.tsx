@@ -98,17 +98,6 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
 
         {(hasShortDesc || hasLongDesc) && (
           <View style={styles.actionRowMiddle}>
-            {hasShortDesc ? (
-              <Text
-                style={[styles.description, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}
-                numberOfLines={showServiceDetails ? undefined : 2}
-              >
-                {service.description.trim()}
-              </Text>
-            ) : (
-              <View style={{ flex: 1 }} />
-            )}
-
             {/* Botão Saber Mais do Serviço Principal (apenas se o gestor preencheu Saber Mais) */}
             {hasLongDesc && (
               <TouchableOpacity
@@ -128,6 +117,16 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
                   {showServiceDetails ? 'Ocultar detalhes ▲' : 'ℹ️ Saber mais ▼'}
                 </Text>
               </TouchableOpacity>
+            )}
+            {hasShortDesc ? (
+              <Text
+                style={[styles.description, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}
+                numberOfLines={showServiceDetails ? undefined : 2}
+              >
+                {service.description.trim()}
+              </Text>
+            ) : (
+              <View style={{ flex: 1 }} />
             )}
           </View>
         )}

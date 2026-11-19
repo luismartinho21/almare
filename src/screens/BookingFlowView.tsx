@@ -188,10 +188,33 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
   const [confirmedBooking, setConfirmedBooking] = useState<Appointment | null>(null);
   const [privacyModalVisible, setPrivacyModalVisible] = useState(false);
 
+  const [sortMode, setSortMode] = useState<'default' | 'popular' | 'priceAsc' | 'priceDesc'>('default');
+
+  // Popularidade = n.o de marcacoes (nao canceladas) em que o servico aparece
+  const popularityById = useMemo(() => {
+    const counts: Record<string, number> = {};
+    appointments.forEach(a => {
+      if (a.status === 'cancelled' || a.isExperiencePartnerSlot) return;
+      const ids = a.servicesList && a.servicesList.length > 0 ? a.servicesList.map(s => s.id) : [a.serviceId];
+      ids.forEach(id => {
+        counts[id] = (counts[id] || 0) + 1;
+      });
+    });
+    return counts;
+  }, [appointments]);
+
   const filteredServices = useMemo(() => {
-    if (effectiveCategory === 'TODOS') return regularServices;
-    return regularServices.filter(s => s.category === effectiveCategory);
-  }, [regularServices, effectiveCategory]);
+    const base =
+      effectiveCategory === 'TODOS'
+        ? regularServices
+        : regularServices.filter(s => s.category === effectiveCategory);
+    if (sortMode === 'default') return base;
+    const sorted = [...base];
+    if (sortMode === 'priceAsc') sorted.sort((a, b) => a.price - b.price);
+    else if (sortMode === 'priceDesc') sorted.sort((a, b) => b.price - a.price);
+    else sorted.sort((a, b) => (popularityById[b.id] || 0) - (popularityById[a.id] || 0));
+    return sorted;
+  }, [regularServices, effectiveCategory, sortMode, popularityById]);
 
   // Check if a specific slot is available for a staff member or whole team (and opposite branch if Experience)
   const checkSlotAvailability = (targetStaff: StaffMember | null, noPref: boolean, slot: string): boolean => {
@@ -504,6 +527,38 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
               })}
             </ScrollView>
 
+            {/* Ordenar servicos */}
+            <View style={styles.sortRow}>
+              <Text style={[styles.sortLabel, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>Ordenar:</Text>
+              {([
+                { id: 'popular', label: 'Popularidade' },
+                { id: 'priceAsc', label: 'Preço ↑' },
+                { id: 'priceDesc', label: 'Preço ↓' },
+              ] as const).map(opt => {
+                const active = sortMode === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[
+                      styles.sortPill,
+                      isBarber ? styles.categoryTabBarber : styles.categoryTabBeauty,
+                      active && { backgroundColor: accentColor, borderColor: accentColor },
+                    ]}
+                    onPress={() => setSortMode(active ? 'default' : opt.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.sortPillText,
+                        { color: active ? '#111' : isBarber ? '#D1D5DB' : '#374151' },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
             {/* Service Cards List com extras específicos compatíveis */}
             {filteredServices.map(service => {
               const isSelected = selectedServices.some(s => s.id === service.id);
@@ -974,6 +1029,28 @@ const styles = StyleSheet.create({
   summaryPillText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  sortLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginRight: 2,
+  },
+  sortPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  sortPillText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   categoryScroll: {
     marginBottom: 10,
