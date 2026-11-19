@@ -1,0 +1,72 @@
+name: Almare CI & EAS Store Release (iOS + Android)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Target platform (all, ios, android)"
+        required: false
+        default: "all"
+
+jobs:
+  lint-and-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Expo Lint
+        run: npm run lint
+
+  eas-build-and-submit:
+    needs: lint-and-typecheck
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Expo & EAS CLI
+        if: ${{ secrets.EXPO_TOKEN != '' }}
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Check EXPO_TOKEN
+        if: ${{ secrets.EXPO_TOKEN == '' }}
+        run: |
+          echo "EXPO_TOKEN secret not configured — skipping EAS cloud build & submit."
+          exit 0
+
+      - name: Build & Submit to App Store (iOS) and Google Play (Android)
+        if: ${{ secrets.EXPO_TOKEN != '' }}
+        env:
+          TARGET_PLATFORM: ${{ github.event.inputs.platform || 'all' }}
+        run: eas build --platform "$TARGET_PLATFORM" --profile production --auto-submit --non-interactive --no-wait
