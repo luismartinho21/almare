@@ -78,6 +78,7 @@ interface AppContextType {
   ) => Promise<Appointment>;
 
   updateAppointmentStatus: (id: string, status: Appointment['status']) => Promise<void>;
+  updateAppointmentPaymentStatus: (id: string, paymentStatus: 'pending' | 'paid') => Promise<void>;
   updateAppointmentReminder: (id: string, reminderEnabled: boolean) => Promise<void>;
   addStaffNoteForClient: (note: Omit<ClientHistoryNote, 'id' | 'createdAt'>) => Promise<void>;
   
@@ -325,6 +326,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       serviceDuration: totalDuration,
       servicesList: selectedServices,
       experienceSelection: experienceSelection || undefined,
+      experiencePaymentStatus: isCoupleExperience ? 'pending' : undefined,
       linkedAppointmentId: partnerId,
       staffId: staffMember.id,
       staffName: staffMember.name,
@@ -358,6 +360,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         serviceDuration: totalDuration,
         servicesList: selectedServices,
         experienceSelection: experienceSelection || undefined,
+        experiencePaymentStatus: 'pending',
         linkedAppointmentId: mainId,
         isExperiencePartnerSlot: true,
         staffId: freePartnerStaff.id,
@@ -392,6 +395,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const updated = appointments.map(app => {
       if (app.id === id || (linkedId && app.id === linkedId)) {
         return { ...app, status };
+      }
+      return app;
+    });
+    await saveAppointments(updated);
+    setAppointments(updated);
+
+    const changedMain = updated.find(a => a.id === id);
+    if (changedMain) {
+      await cloudSaveAppointment(changedMain);
+    }
+    if (linkedId) {
+      const changedPartner = updated.find(a => a.id === linkedId);
+      if (changedPartner) {
+        await cloudSaveAppointment(changedPartner);
+      }
+    }
+  };
+
+  const updateAppointmentPaymentStatus = async (id: string, paymentStatus: 'pending' | 'paid') => {
+    const targetItem = appointments.find(a => a.id === id);
+    const linkedId = targetItem?.linkedAppointmentId;
+
+    const updated = appointments.map(app => {
+      if (app.id === id || (linkedId && app.id === linkedId)) {
+        return { ...app, experiencePaymentStatus: paymentStatus };
       }
       return app;
     });
@@ -562,6 +590,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         connectCloudWithCredentials,
         createAppointment,
         updateAppointmentStatus,
+        updateAppointmentPaymentStatus,
         updateAppointmentReminder,
         addStaffNoteForClient,
         activeNotification,

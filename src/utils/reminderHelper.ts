@@ -364,3 +364,27 @@ export function getGestorNotifyClientWhatsAppUrl(
   const fullPhone = formatWhatsAppPhone(appointment.clientPhone);
   return `https://wa.me/${fullPhone}?text=${text}`;
 }
+
+/**
+ * Generates the luxury Concierge WhatsApp link for the gestor to request Experience payment validation (24h before)
+ */
+export function getGestorExperiencePaymentWhatsAppUrl(
+  appointment: Appointment,
+  mbwayPhone?: string,
+  ibanNumber?: string
+): string {
+  const cleanName = appointment.clientName.replace(' (Acompanhante • Exp. a 2)', '');
+  const restName = appointment.experienceSelection?.restaurantName || 'restaurante parceiro';
+  const menuName = appointment.experienceSelection?.menuName || 'menu selecionado';
+  const datePT = formatDatePT(appointment.date);
+  const mbway = (mbwayPhone || '914 098 280').trim();
+  const ibanText = ibanNumber && ibanNumber.trim() ? ` ou Transferência Bancária (IBAN: ${ibanNumber.trim()})` : '';
+  const priceVal = appointment.servicePrice > 0 ? `${appointment.servicePrice.toFixed(2)} €` : '190.00 €';
+
+  const text = encodeURIComponent(
+    `Olá ${cleanName}! ✨ Estamos a ultimar todos os preparativos para a vossa Grand Romance Experience no dia ${datePT} às ${appointment.timeSlot} na Almare e a confirmar a vossa mesa privada no restaurante ${restName} (${menuName}).\n\nPara garantirmos a emissão do vosso voucher de jantar, pode validar o valor de ${priceVal} por MB WAY (${mbway})${ibanText} até 24h antes da experiência e enviar-nos a confirmação por aqui? Muito obrigado e até breve!`
+  );
+
+  const fullPhone = formatWhatsAppPhone(appointment.clientPhone);
+  return `https://wa.me/${fullPhone}?text=${text}`;
+}

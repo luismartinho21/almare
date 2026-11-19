@@ -188,6 +188,11 @@ export const AdminConfigView: React.FC = () => {
   const [barberPin, setBarberPin] = useState(config.pins?.gestorBarberPin || INITIAL_ROLE_PINS.gestorBarberPin);
   const [beautyPin, setBeautyPin] = useState(config.pins?.gestorBeautyPin || INITIAL_ROLE_PINS.gestorBeautyPin);
   const [staffPin, setStaffPin] = useState(config.pins?.staffPin || INITIAL_ROLE_PINS.staffPin);
+
+  // Payment details for Experiences (MB WAY & IBAN 24h before)
+  const [mbwayPhone, setMbwayPhone] = useState(config.mbwayPhone || '914 098 280');
+  const [ibanNumber, setIbanNumber] = useState(config.ibanNumber || '');
+  const [paymentHolder, setPaymentHolder] = useState(config.paymentHolder || 'Almare — Barbearia & Estética');
   const [prevConfig, setPrevConfig] = useState(config);
 
   if (config !== prevConfig) {
@@ -204,6 +209,9 @@ export const AdminConfigView: React.FC = () => {
     setBarberPin(config.pins?.gestorBarberPin || INITIAL_ROLE_PINS.gestorBarberPin);
     setBeautyPin(config.pins?.gestorBeautyPin || INITIAL_ROLE_PINS.gestorBeautyPin);
     setStaffPin(config.pins?.staffPin || INITIAL_ROLE_PINS.staffPin);
+    setMbwayPhone(config.mbwayPhone || '914 098 280');
+    setIbanNumber(config.ibanNumber || '');
+    setPaymentHolder(config.paymentHolder || 'Almare — Barbearia & Estética');
   }
 
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -310,6 +318,9 @@ export const AdminConfigView: React.FC = () => {
       beautyAddress: beautyAddr,
       beautyPhone,
       beautyOpenDays: beautyHours,
+      mbwayPhone: mbwayPhone.trim() || '914 098 280',
+      ibanNumber: ibanNumber.trim(),
+      paymentHolder: paymentHolder.trim() || 'Almare — Barbearia & Estética',
       pins: {
         adminPin: adminPin.trim() || INITIAL_ROLE_PINS.adminPin,
         gestorBarberPin: barberPin.trim() || INITIAL_ROLE_PINS.gestorBarberPin,
@@ -549,6 +560,49 @@ export const AdminConfigView: React.FC = () => {
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Horário de Funcionamento</Text>
                 <TextInput style={styles.input} value={beautyHours} onChangeText={setBeautyHours} />
+              </View>
+            </View>
+
+            {/* Experience Payment Config (MB WAY & IBAN 24h before) */}
+            <View style={styles.sectionCard}>
+              <Text style={[styles.sectionTitle, { color: '#10B981' }]}>
+                💳 Validação de Experiências (MB WAY &amp; IBAN — 24h Antes)
+              </Text>
+              <Text style={styles.sectionSub}>
+                Estes dados aparecem automaticamente aos clientes que reservam a Grand Romance Experience (com botão de cópia a 1 toque) e nas mensagens VIP de WhatsApp do Gestor.
+              </Text>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Número MB WAY Oficial</Text>
+                <TextInput
+                  style={styles.input}
+                  value={mbwayPhone}
+                  onChangeText={setMbwayPhone}
+                  placeholder="Ex: 914 098 280"
+                  placeholderTextColor="#71717A"
+                />
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>IBAN para Transferência (Opcional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={ibanNumber}
+                  onChangeText={setIbanNumber}
+                  placeholder="Ex: PT50 0000 0000 0000 0000 0000 0 (opcional)"
+                  placeholderTextColor="#71717A"
+                />
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Nome do Titular da Conta / MB WAY</Text>
+                <TextInput
+                  style={styles.input}
+                  value={paymentHolder}
+                  onChangeText={setPaymentHolder}
+                  placeholder="Ex: Almare — Barbearia & Estética"
+                  placeholderTextColor="#71717A"
+                />
               </View>
             </View>
 

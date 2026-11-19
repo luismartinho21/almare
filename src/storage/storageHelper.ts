@@ -297,6 +297,9 @@ export const loadBusinessConfig = async (): Promise<BusinessConfig> => {
       ...parsed,
       barberOpenDays: (parsed.barberOpenDays || INITIAL_BUSINESS_CONFIG.barberOpenDays).replace('09:00 - 12:00', '09:30 - 12:30'),
       beautyOpenDays: (parsed.beautyOpenDays || INITIAL_BUSINESS_CONFIG.beautyOpenDays).replace('09:00 - 12:00', '09:30 - 12:30'),
+      mbwayPhone: parsed.mbwayPhone ?? INITIAL_BUSINESS_CONFIG.mbwayPhone,
+      ibanNumber: parsed.ibanNumber ?? INITIAL_BUSINESS_CONFIG.ibanNumber,
+      paymentHolder: parsed.paymentHolder ?? INITIAL_BUSINESS_CONFIG.paymentHolder,
       pins: {
         ...INITIAL_ROLE_PINS,
         ...(parsed.pins || {}),

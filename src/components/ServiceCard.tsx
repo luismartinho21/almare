@@ -476,6 +476,24 @@ const InlineExperienceAccordion: React.FC<InlineExperienceAccordionProps> = ({
 
       {isOpen && (
         <View style={styles.dropdownContent}>
+          <View
+            style={{
+              padding: 9,
+              borderRadius: 8,
+              marginBottom: 9,
+              backgroundColor: isBarber ? 'rgba(212, 175, 55, 0.1)' : '#FFF9EB',
+              borderWidth: 1,
+              borderColor: isBarber ? 'rgba(212, 175, 55, 0.35)' : '#E6D5AC',
+            }}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '800', color: accentColor }}>
+              ✨ Reserva Concierge &amp; Voucher de Jantar
+            </Text>
+            <Text style={{ fontSize: 10.5, color: isBarber ? '#D4D4D8' : '#4B5563', marginTop: 2, lineHeight: 15 }}>
+              O horário fica pré-reservado na hora. Como inclui reserva privada de mesa e menu no restaurante parceiro + 2 especialistas em simultâneo, a validação do voucher é feita por MB WAY ou Transferência até 24h antes.
+            </Text>
+          </View>
+
           <Text style={[styles.dropdownSubtitle, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
             {service.experienceConfig?.instruction ||
               `Passo 1: Escolha 1 dos ${restaurants.length} restaurantes parceiros abaixo:`}

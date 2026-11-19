@@ -95,6 +95,9 @@ export const INITIAL_BUSINESS_CONFIG: BusinessConfig = {
 
   slotIntervalMinutes: 30,
   pins: INITIAL_ROLE_PINS,
+  mbwayPhone: '914 098 280',
+  ibanNumber: '',
+  paymentHolder: 'Almare — Barbearia & Estética',
 };
 
 export const INITIAL_SERVICES: Service[] = [

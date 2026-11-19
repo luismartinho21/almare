@@ -85,6 +85,7 @@ export interface Appointment {
   serviceDuration: number; // Grand total duration (min)
   servicesList?: Service[]; // Full array of selected services
   experienceSelection?: BookingExperienceSelection; // Detalhes do restaurante e menu escolhidos
+  experiencePaymentStatus?: 'pending' | 'paid'; // Estado de validação MB WAY / Transferência até 24h antes
   linkedAppointmentId?: string; // ID da marcação espelho no ramo oposto (Experiência a 2)
   isExperiencePartnerSlot?: boolean; // Bloqueio automático do acompanhante no outro ramo
   staffId: string;
@@ -129,4 +130,7 @@ export interface BusinessConfig {
   beautyOpenDays: string;
   slotIntervalMinutes: number;
   pins: RolePinsConfig;
+  mbwayPhone?: string;
+  ibanNumber?: string;
+  paymentHolder?: string;
 }

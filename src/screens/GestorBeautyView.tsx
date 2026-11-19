@@ -16,7 +16,10 @@ import {
 import { useApp } from '../context/AppContext';
 import { Service, StaffMember, ServiceExperienceConfig } from '../types';
 import { Theme } from '../constants/theme';
-import { getGestorNotifyClientWhatsAppUrl } from '../utils/reminderHelper';
+import {
+  getGestorNotifyClientWhatsAppUrl,
+  getGestorExperiencePaymentWhatsAppUrl,
+} from '../utils/reminderHelper';
 import { FinancialDashboard } from '../components/FinancialDashboard';
 import { ClientsDirectory } from '../components/ClientsDirectory';
 import { compressImageFile } from '../utils/imageHelper';
@@ -40,6 +43,8 @@ export const GestorBeautyView: React.FC = () => {
   const {
     appointments,
     updateAppointmentStatus,
+    updateAppointmentPaymentStatus,
+    config,
     staff,
     generateStaffPin,
     addStaffMember,
@@ -961,13 +966,99 @@ export const GestorBeautyView: React.FC = () => {
                       {app.servicePrice} € • {app.serviceDuration} min • Data: {app.date}
                     </Text>
                     {app.experienceSelection ? (
-                      <View style={{ marginTop: 6, padding: 8, borderRadius: 8, backgroundColor: '#FFF9EC', borderWidth: 1, borderColor: '#D4AF37' }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#B45309' }}>
-                          🍽️ EXPERIÊNCIA: {app.experienceSelection.restaurantName}
-                        </Text>
+                      <View style={{ marginTop: 6, padding: 9, borderRadius: 8, backgroundColor: '#FFF9EC', borderWidth: 1, borderColor: '#D4AF37' }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#B45309', flex: 1 }}>
+                            🍽️ EXPERIÊNCIA: {app.experienceSelection.restaurantName}
+                          </Text>
+                          <View
+                            style={{
+                              paddingHorizontal: 7,
+                              paddingVertical: 2,
+                              borderRadius: 6,
+                              backgroundColor:
+                                app.experiencePaymentStatus === 'paid' ? '#D1FAE5' : '#FEF3C7',
+                              borderWidth: 1,
+                              borderColor:
+                                app.experiencePaymentStatus === 'paid' ? '#10B981' : '#F59E0B',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: '900',
+                                color:
+                                  app.experiencePaymentStatus === 'paid' ? '#047857' : '#B45309',
+                              }}
+                            >
+                              {app.experiencePaymentStatus === 'paid'
+                                ? '✅ EXPERIÊNCIA PAGA'
+                                : '⏳ AGUARDA MB WAY (24H)'}
+                            </Text>
+                          </View>
+                        </View>
                         <Text style={{ fontSize: 11, color: '#374151', marginTop: 2 }}>
                           Menu Selecionado: {app.experienceSelection.menuName}
                         </Text>
+
+                        {/* Botões de controlo rápido do pagamento 24h antes */}
+                        <View style={{ flexDirection: 'row', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                          <TouchableOpacity
+                            style={{
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 6,
+                              backgroundColor:
+                                app.experiencePaymentStatus === 'paid' ? '#F3EFE6' : '#10B981',
+                              borderWidth: 1,
+                              borderColor:
+                                app.experiencePaymentStatus === 'paid' ? '#D1D5DB' : '#10B981',
+                            }}
+                            onPress={() =>
+                              updateAppointmentPaymentStatus(
+                                app.id,
+                                app.experiencePaymentStatus === 'paid' ? 'pending' : 'paid'
+                              )
+                            }
+                            activeOpacity={0.8}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: '800',
+                                color: app.experiencePaymentStatus === 'paid' ? '#4B5563' : '#FFFFFF',
+                              }}
+                            >
+                              {app.experiencePaymentStatus === 'paid'
+                                ? '↺ Reverter para Pendente'
+                                : '✅ Marcar Pago (MB WAY)'}
+                            </Text>
+                          </TouchableOpacity>
+
+                          {app.experiencePaymentStatus !== 'paid' && (
+                            <TouchableOpacity
+                              style={{
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                                borderRadius: 6,
+                                backgroundColor: '#D4AF37',
+                              }}
+                              onPress={() => {
+                                const url = getGestorExperiencePaymentWhatsAppUrl(
+                                  app,
+                                  config.mbwayPhone || config.beautyPhone,
+                                  config.ibanNumber
+                                );
+                                Linking.openURL(url);
+                              }}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0D0D11' }}>
+                                📲 Lembrete VIP 24h (WhatsApp)
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
                       </View>
                     ) : null}
                     {app.notes ? <Text style={styles.notesText}>Nota: &quot;{app.notes}&quot;</Text> : null}
