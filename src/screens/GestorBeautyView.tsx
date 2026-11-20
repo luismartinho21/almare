@@ -23,7 +23,10 @@ import {
 import { FinancialDashboard } from '../components/FinancialDashboard';
 import { ClientsDirectory } from '../components/ClientsDirectory';
 import { compressImageFile } from '../utils/imageHelper';
-import { ExperienceConfigSection } from '../components/ExperienceConfigSection';
+import {
+  ExperienceConfigSection,
+  ExperiencePaymentConfigBanner,
+} from '../components/ExperienceConfigSection';
 import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { getTodayDateString, getOffsetDateString } from '../utils/scheduleHelper';
 
@@ -787,6 +790,9 @@ export const GestorBeautyView: React.FC = () => {
               </View>
             )}
 
+            {/* Configuração Rápida MB WAY & IBAN das Experiências no Menu da Gestora */}
+            <ExperiencePaymentConfigBanner branch="beauty" />
+
             {/* Filter Toolbar */}
             <View style={styles.toolbar}>
               {/* Date Filter Pills */}
@@ -1131,6 +1137,9 @@ export const GestorBeautyView: React.FC = () => {
                 <Text style={styles.addServiceTopBtnText}>+ Novo Serviço</Text>
               </TouchableOpacity>
             </View>
+
+            {/* Configuração Rápida MB WAY & IBAN das Experiências na Aba de Serviços */}
+            <ExperiencePaymentConfigBanner branch="beauty" />
 
             {/* Category Filter & Manage Filters button */}
             <View style={styles.catFilterContainerRow}>
