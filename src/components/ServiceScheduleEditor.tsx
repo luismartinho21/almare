@@ -344,130 +344,95 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
         </View>
       )}
 
-      {/* Restrição de Especialistas Autorizados para este Serviço */}
-      {onChangeAllowedStaffIds && (
+      {/* Seleção Unificada de Especialistas para este Serviço */}
+      {(onChangeAllowedStaffIds || onChangeDefaultStaffId) && (
         <View style={[styles.staffSection, { borderTopColor: isDark ? 'rgba(156,163,175,0.18)' : 'rgba(156,163,175,0.28)' }]}>
           <Text style={[styles.sectionLabel, { color: subColor }]}>
-            🔒 QUEM PODE REALIZAR ESTE SERVIÇO?
+            👤 QUEM PODE REALIZAR ESTE SERVIÇO?
           </Text>
           <Text style={[styles.hintText, { color: subColor }]}>
-            Escolha se qualquer especialista da área pode atender ou restrinja apenas a colaboradores específicos (ideal para Experiências e serviços técnicos):
+            Escolha se qualquer especialista da área pode atender, se abre logo em &quot;Sem preferência&quot;, ou selecione 1 ou mais colaboradores específicos (se escolher apenas 1, fica automaticamente pré-selecionado):
           </Text>
-          <View style={styles.pillsRow}>
-            <TouchableOpacity
-              style={[
-                styles.dayPill,
-                {
-                  backgroundColor: !allowedStaffIds || allowedStaffIds.length === 0 ? accentColor : chipBg,
-                  borderColor: !allowedStaffIds || allowedStaffIds.length === 0 ? accentColor : chipBorder,
-                },
-              ]}
-              onPress={() => onChangeAllowedStaffIds(undefined)}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.dayPillText, { color: !allowedStaffIds || allowedStaffIds.length === 0 ? '#111' : chipText }]}>
-                Qualquer especialista da área
-              </Text>
-            </TouchableOpacity>
+          {(() => {
+            const effectiveSelectedIds =
+              allowedStaffIds && allowedStaffIds.length > 0
+                ? allowedStaffIds
+                : defaultStaffId && defaultStaffId !== 'no_preference'
+                ? [defaultStaffId]
+                : [];
+            const isAnySelected = effectiveSelectedIds.length === 0 && defaultStaffId !== 'no_preference';
+            const isNoPrefSelected = effectiveSelectedIds.length === 0 && defaultStaffId === 'no_preference';
 
-            {staffList.map(member => {
-              const isAllowed = Boolean(allowedStaffIds?.includes(member.id));
-              return (
+            return (
+              <View style={styles.pillsRow}>
                 <TouchableOpacity
-                  key={`allow-${member.id}`}
                   style={[
                     styles.dayPill,
                     {
-                      backgroundColor: isAllowed ? accentColor : chipBg,
-                      borderColor: isAllowed ? accentColor : chipBorder,
+                      backgroundColor: isAnySelected ? accentColor : chipBg,
+                      borderColor: isAnySelected ? accentColor : chipBorder,
                     },
                   ]}
                   onPress={() => {
-                    const current = allowedStaffIds || [];
-                    const next = isAllowed
-                      ? current.filter(id => id !== member.id)
-                      : [...current, member.id];
-                    onChangeAllowedStaffIds(next.length > 0 ? next : undefined);
-                    if (next.length === 1 && onChangeDefaultStaffId) {
-                      onChangeDefaultStaffId(next[0]);
-                    }
+                    onChangeAllowedStaffIds?.(undefined);
+                    onChangeDefaultStaffId?.(undefined);
                   }}
                   activeOpacity={0.75}
                 >
-                  <Text style={[styles.dayPillText, { color: isAllowed ? '#111' : chipText }]}>
-                    {isAllowed ? '✓ ' : ''}{member.name}
+                  <Text style={[styles.dayPillText, { color: isAnySelected ? '#111' : chipText }]}>
+                    Qualquer especialista
                   </Text>
                 </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      )}
 
-      {/* Pré-seleção de Especialista para este Serviço */}
-      {onChangeDefaultStaffId && (
-        <View style={[styles.staffSection, { borderTopColor: isDark ? 'rgba(156,163,175,0.18)' : 'rgba(156,163,175,0.28)' }]}>
-          <Text style={[styles.sectionLabel, { color: subColor }]}>
-            👤 ESPECIALISTA PRÉ-SELECIONADO (OPCIONAL)
-          </Text>
-          <Text style={[styles.hintText, { color: subColor }]}>
-            Defina se este serviço abre automaticamente com um especialista específico ou em &quot;Sem preferência&quot;:
-          </Text>
-          <View style={styles.pillsRow}>
-            <TouchableOpacity
-              style={[
-                styles.dayPill,
-                {
-                  backgroundColor: !defaultStaffId ? accentColor : chipBg,
-                  borderColor: !defaultStaffId ? accentColor : chipBorder,
-                },
-              ]}
-              onPress={() => onChangeDefaultStaffId(undefined)}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.dayPillText, { color: !defaultStaffId ? '#111' : chipText }]}>
-                Cliente escolhe
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.dayPill,
-                {
-                  backgroundColor: defaultStaffId === 'no_preference' ? accentColor : chipBg,
-                  borderColor: defaultStaffId === 'no_preference' ? accentColor : chipBorder,
-                },
-              ]}
-              onPress={() => onChangeDefaultStaffId('no_preference')}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.dayPillText, { color: defaultStaffId === 'no_preference' ? '#111' : chipText }]}>
-                Sem preferência
-              </Text>
-            </TouchableOpacity>
-
-            {staffList.map(member => {
-              const active = defaultStaffId === member.id;
-              return (
                 <TouchableOpacity
-                  key={member.id}
                   style={[
                     styles.dayPill,
                     {
-                      backgroundColor: active ? accentColor : chipBg,
-                      borderColor: active ? accentColor : chipBorder,
+                      backgroundColor: isNoPrefSelected ? accentColor : chipBg,
+                      borderColor: isNoPrefSelected ? accentColor : chipBorder,
                     },
                   ]}
-                  onPress={() => onChangeDefaultStaffId(member.id)}
+                  onPress={() => {
+                    onChangeAllowedStaffIds?.(undefined);
+                    onChangeDefaultStaffId?.('no_preference');
+                  }}
                   activeOpacity={0.75}
                 >
-                  <Text style={[styles.dayPillText, { color: active ? '#111' : chipText }]}>
-                    {member.name}
+                  <Text style={[styles.dayPillText, { color: isNoPrefSelected ? '#111' : chipText }]}>
+                    Sem preferência
                   </Text>
                 </TouchableOpacity>
-              );
-            })}
-          </View>
+
+                {staffList.map(member => {
+                  const isAllowed = effectiveSelectedIds.includes(member.id);
+                  return (
+                    <TouchableOpacity
+                      key={`allow-${member.id}`}
+                      style={[
+                        styles.dayPill,
+                        {
+                          backgroundColor: isAllowed ? accentColor : chipBg,
+                          borderColor: isAllowed ? accentColor : chipBorder,
+                        },
+                      ]}
+                      onPress={() => {
+                        const next = isAllowed
+                          ? effectiveSelectedIds.filter(id => id !== member.id)
+                          : [...effectiveSelectedIds, member.id];
+                        onChangeAllowedStaffIds?.(next.length > 0 ? next : undefined);
+                        onChangeDefaultStaffId?.(next.length === 1 ? next[0] : undefined);
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.dayPillText, { color: isAllowed ? '#111' : chipText }]}>
+                        {isAllowed ? '✓ ' : ''}{member.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            );
+          })()}
         </View>
       )}
     </View>
