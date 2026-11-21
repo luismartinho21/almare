@@ -311,7 +311,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const oppositeBranch: SalonBranch = branch === 'barber' ? 'beauty' : 'barber';
     const oppositeStaffPool = staff.filter(s => s.branch === oppositeBranch);
     const freePartnerStaff = isCoupleExperience
-      ? getFreeStaffForInterval(oppositeStaffPool, timeSlot, totalDuration, date, appointments)[0]
+      ? getFreeStaffForInterval(oppositeStaffPool, timeSlot, totalDuration, date, appointments, new Date(), true)[0]
       : undefined;
     const partnerId = freePartnerStaff ? `${mainId}-partner` : undefined;
 

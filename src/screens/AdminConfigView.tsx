@@ -12,7 +12,7 @@ import {
   Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { SalonBranch, Service, ServiceExperienceConfig } from '../types';
+import { SalonBranch, Service, ServiceExperienceConfig, ServiceScheduleConfig } from '../types';
 import { Theme } from '../constants/theme';
 import { INITIAL_ROLE_PINS } from '../constants/mockData';
 import { FinancialDashboard } from '../components/FinancialDashboard';
@@ -23,6 +23,7 @@ import {
 } from '../config/firebaseConfig';
 import { ExperienceConfigSection } from '../components/ExperienceConfigSection';
 import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
+import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
 
 const showAdminNotice = (message: string) => {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -235,6 +236,7 @@ export const AdminConfigView: React.FC = () => {
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [isExperience, setIsExperience] = useState(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
+  const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState(false);
   const [expPersonalized, setExpPersonalized] = useState(false);
 
@@ -345,6 +347,7 @@ export const AdminConfigView: React.FC = () => {
     setSelectedExtraIds([]);
     setIsExperience(false);
     setExpConfigDraft(undefined);
+    setScheduleConfigDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -367,6 +370,11 @@ export const AdminConfigView: React.FC = () => {
     setExpConfigDraft(
       service.experienceConfig
         ? JSON.parse(JSON.stringify(service.experienceConfig))
+        : undefined
+    );
+    setScheduleConfigDraft(
+      service.scheduleConfig
+        ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
     setExpPersonalized(!!service.experienceConfig?.enabled);
@@ -392,6 +400,7 @@ export const AdminConfigView: React.FC = () => {
     const durNum = parseInt(newServDur, 10) || 30;
 
     const experienceConfig = isExperience ? expConfigDraft : undefined;
+    const scheduleConfig = scheduleConfigDraft?.enabled ? scheduleConfigDraft : undefined;
 
     if (editingService) {
       await updateService({
@@ -405,6 +414,7 @@ export const AdminConfigView: React.FC = () => {
         durationMinutes: durNum,
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        scheduleConfig,
       });
     } else {
       await addService({
@@ -418,6 +428,7 @@ export const AdminConfigView: React.FC = () => {
         iconName: '',
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        scheduleConfig,
       });
     }
 
@@ -1337,6 +1348,14 @@ export const AdminConfigView: React.FC = () => {
                   )}
                 </View>
               )}
+
+              {/* Horários Específicos do Serviço (Semanal / Mensal / Datas Exatas) */}
+              <ServiceScheduleEditor
+                value={scheduleConfigDraft}
+                onChange={setScheduleConfigDraft}
+                variant="dark"
+                accentColor={Theme.colors.brandSecondary}
+              />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}
               <ExperienceConfigSection

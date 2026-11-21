@@ -1,4 +1,4 @@
-import { Appointment, StaffMember } from '../types';
+import { Appointment, Service, ServiceScheduleConfig, StaffMember } from '../types';
 
 export const MORNING_SLOTS = ['09:30', '10:00', '10:30', '11:00', '11:30', '12:00'];
 export const AFTERNOON_SLOTS = [
@@ -486,4 +486,164 @@ export const getOccupiedSlots = ({
   });
 
   return occupiedSet;
+};
+
+const WEEKDAY_SHORT_PT: Record<number, string> = {
+  0: 'Dom',
+  1: 'Seg',
+  2: 'Ter',
+  3: 'Qua',
+  4: 'Qui',
+  5: 'Sex',
+  6: 'Sáb',
+};
+
+/**
+ * Verifica se uma data ('YYYY-MM-DD') é permitida pelo agendamento personalizado de um serviço.
+ */
+export const isDateAllowedByServiceSchedule = (
+  dateStr: string,
+  schedule?: ServiceScheduleConfig
+): boolean => {
+  if (!schedule || !schedule.enabled) return true;
+  const d = new Date(dateStr + 'T12:00:00');
+  if (Number.isNaN(d.getTime())) return false;
+
+  if (schedule.mode === 'weekly') {
+    const days = schedule.weekdays || [];
+    if (days.length === 0) return true;
+    return days.includes(d.getDay());
+  }
+  if (schedule.mode === 'monthly') {
+    const monthDays = schedule.monthDays || [];
+    if (monthDays.length === 0) return true;
+    return monthDays.includes(d.getDate());
+  }
+  if (schedule.mode === 'specific_dates') {
+    const dates = schedule.specificDates || [];
+    if (dates.length === 0) return false;
+    return dates.includes(dateStr);
+  }
+  return true;
+};
+
+/**
+ * Verifica se um horário ('HH:MM') é permitido pelo agendamento personalizado de um serviço.
+ */
+export const isSlotAllowedByServiceSchedule = (
+  slot: string,
+  schedule?: ServiceScheduleConfig
+): boolean => {
+  if (!schedule || !schedule.enabled) return true;
+  const allowed = schedule.allowedSlots || [];
+  if (allowed.length === 0) return true;
+  return allowed.includes(slot);
+};
+
+/**
+ * Verifica se uma data é permitida para TODOS os serviços selecionados.
+ */
+export const isDateAllowedForServices = (
+  dateStr: string,
+  selectedServices?: Service[]
+): boolean => {
+  if (!selectedServices || selectedServices.length === 0) return true;
+  return selectedServices.every(s => isDateAllowedByServiceSchedule(dateStr, s.scheduleConfig));
+};
+
+/**
+ * Verifica se um horário é permitido para TODOS os serviços selecionados.
+ */
+export const isSlotAllowedForServices = (
+  slot: string,
+  selectedServices?: Service[]
+): boolean => {
+  if (!selectedServices || selectedServices.length === 0) return true;
+  return selectedServices.every(s => isSlotAllowedByServiceSchedule(slot, s.scheduleConfig));
+};
+
+/**
+ * Indica se algum serviço selecionado tem horários/datas personalizados ativos.
+ */
+export const hasCustomServiceSchedule = (selectedServices?: Service[]): boolean => {
+  if (!selectedServices || selectedServices.length === 0) return false;
+  return selectedServices.some(s => Boolean(s.scheduleConfig?.enabled));
+};
+
+/**
+ * Encontra a próxima data válida considerando o horário do salão, Experiência a 2 e
+ * os horários personalizados dos serviços selecionados (até 60 dias à frente).
+ */
+export const getInitialBookingDateForServices = (
+  selectedServices: Service[],
+  refDate: Date = new Date(),
+  isCoupleExperience: boolean = false
+): string => {
+  const todayStr = getTodayDateString(refDate);
+  const currentMins = getCurrentTimeMinutes(refDate);
+  const lastSlotMins = timeToMinutes('18:30');
+  const checkOpen = isCoupleExperience ? isCoupleExperienceOpenDay : isSalonOpenDay;
+
+  if (
+    checkOpen(todayStr) &&
+    currentMins < lastSlotMins &&
+    isDateAllowedForServices(todayStr, selectedServices)
+  ) {
+    return todayStr;
+  }
+
+  for (let i = 1; i <= 60; i++) {
+    const next = new Date(refDate);
+    next.setDate(refDate.getDate() + i);
+    const nextStr = getTodayDateString(next);
+    if (checkOpen(nextStr) && isDateAllowedForServices(nextStr, selectedServices)) {
+      return nextStr;
+    }
+  }
+
+  return getInitialBookingDate(refDate, isCoupleExperience);
+};
+
+/**
+ * Gera um resumo curto e legível do agendamento personalizado do serviço.
+ */
+export const formatServiceScheduleSummary = (schedule?: ServiceScheduleConfig): string => {
+  if (!schedule || !schedule.enabled) return '';
+
+  let daysPart = '';
+  if (schedule.mode === 'weekly') {
+    const days = [...(schedule.weekdays || [])].sort((a, b) => a - b);
+    daysPart =
+      days.length > 0
+        ? `Semanal: ${days.map(d => WEEKDAY_SHORT_PT[d] || d).join(', ')}`
+        : 'Semanal (todos os dias abertos)';
+  } else if (schedule.mode === 'monthly') {
+    const days = [...(schedule.monthDays || [])].sort((a, b) => a - b);
+    daysPart =
+      days.length > 0
+        ? `Mensal: dia(s) ${days.join(', ')}`
+        : 'Mensal (todos os dias)';
+  } else if (schedule.mode === 'specific_dates') {
+    const dates = [...(schedule.specificDates || [])].sort();
+    const formatted = dates.slice(0, 3).map(d => {
+      const [y, m, day] = d.split('-');
+      return day && m ? `${day}/${m}` : d;
+    });
+    const extra = dates.length > 3 ? ` +${dates.length - 3}` : '';
+    daysPart =
+      dates.length > 0
+        ? `Datas: ${formatted.join(', ')}${extra}`
+        : 'Datas específicas (nenhuma definida)';
+  }
+
+  const slots = [...(schedule.allowedSlots || [])].sort();
+  let slotsPart = 'Horário normal';
+  if (slots.length > 0) {
+    slotsPart =
+      slots.length <= 4
+        ? slots.join(', ')
+        : `${slots.slice(0, 3).join(', ')} (+${slots.length - 3})`;
+  }
+
+  return `${daysPart} • ${slotsPart}`;
 };

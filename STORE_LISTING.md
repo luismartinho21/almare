@@ -71,7 +71,7 @@ Descarregue a aplicação Almare e reserve já o seu momento de cuidado e relaxa
 
 ### Palavras-Chave / Keywords (App Store — 100 caracteres máx., separadas por vírgula sem espaços)
 ```text
-barbearia,estetica,cabeleireiro,barber,headspa,manicure,agenda,marcacoes,salao,beleza,lisboa,barba
+barbearia,estetica,cabeleireiro,barber,headspa,manicure,agenda,marcacoes,salao,beleza,viana,barba
 ```
 
 ### Categoria Principal e Secundária
@@ -80,8 +80,8 @@ barbearia,estetica,cabeleireiro,barber,headspa,manicure,agenda,marcacoes,salao,b
 - **Classificação Etária:** +4 anos (App Store) / PEGI 3 (Google Play) — Não contém conteúdo restrito.
 
 ### URLs Obrigatórios na Ficha da Loja
-- **URL da Política de Privacidade Pública:** `https://luismartinho21.github.io/almare/privacy.html`
-- **URL de Suporte / Website:** `https://luismartinho21.github.io/almare/`
+- **URL da Política de Privacidade Pública:** `https://almarebarberbeauty.online/privacy.html`
+- **URL de Suporte / Website Oficial:** `https://almarebarberbeauty.online/`
 
 ---
 
@@ -95,7 +95,7 @@ Como a aplicação utiliza o Firebase Firestore para guardar as marcações com 
 2. **Todos os dados de utilizador recolhidos pela sua app são encriptados em trânsito?**
    - Resposta: **Sim** (Comunicação HTTPS/TLS via Google Firebase).
 3. **Oferece uma forma de os utilizadores solicitarem a eliminação dos seus dados?**
-   - Resposta: **Sim** (A app não cria contas com palavra-passe; na secção de eliminação de dados / URL de política de privacidade `https://luismartinho21.github.io/almare/privacy.html` e no botão dentro da app, o utilizador pode solicitar a eliminação imediata dos dados de agendamento via WhatsApp/contacto direto).
+   - Resposta: **Sim** (A app não cria contas com palavra-passe; na secção de eliminação de dados / URL de política de privacidade `https://almarebarberbeauty.online/privacy.html` e no botão dentro da app, o utilizador pode solicitar a eliminação imediata dos dados de agendamento via WhatsApp ou email `Almare.lda2026@gmail.com`).
 4. **Tipos de dados selecionados:**
    - **Informações pessoais → Nome:** Recolhido (*Collected*), **Não partilhado** (*Not shared*), Obrigatório para a funcionalidade da app (*App functionality*).
    - **Informações pessoais → Número de telefone:** Recolhido (*Collected*), **Não partilhado** (*Not shared*), Obrigatório para a funcionalidade da app (*App functionality*).

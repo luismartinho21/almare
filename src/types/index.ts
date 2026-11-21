@@ -36,6 +36,15 @@ export interface BookingExperienceSelection {
   notes?: string;
 }
 
+export interface ServiceScheduleConfig {
+  enabled: boolean;
+  mode: 'weekly' | 'monthly' | 'specific_dates';
+  weekdays?: number[]; // 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
+  monthDays?: number[]; // 1..31
+  specificDates?: string[]; // YYYY-MM-DD
+  allowedSlots?: string[]; // HH:MM; se vazio/omitido, todos os horários do salão
+}
+
 export interface Service {
   id: string;
   branch: SalonBranch;
@@ -48,6 +57,7 @@ export interface Service {
   iconName: string;
   compatibleExtraIds?: string[]; // IDs dos extras específicos que podem ser associados a este serviço
   experienceConfig?: ServiceExperienceConfig; // Configuração especial de experiência (ex: restaurante e menu)
+  scheduleConfig?: ServiceScheduleConfig; // Horários personalizados do serviço (semanal, mensal ou datas específicas)
 }
 
 export interface StaffMember {

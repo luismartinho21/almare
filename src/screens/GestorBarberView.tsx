@@ -14,7 +14,7 @@ import {
   Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { StaffMember, Service, ServiceExperienceConfig } from '../types';
+import { StaffMember, Service, ServiceExperienceConfig, ServiceScheduleConfig } from '../types';
 import { Theme } from '../constants/theme';
 import {
   getGestorNotifyClientWhatsAppUrl,
@@ -28,6 +28,7 @@ import {
   ExperiencePaymentConfigBanner,
 } from '../components/ExperienceConfigSection';
 import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
+import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
 import { getTodayDateString, getOffsetDateString } from '../utils/scheduleHelper';
 
 type GestorTab = 'management' | 'services' | 'staff' | 'clients';
@@ -84,6 +85,7 @@ export const GestorBarberView: React.FC = () => {
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [isExperience, setIsExperience] = useState<boolean>(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
+  const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState<boolean>(false);
   const [expPersonalized, setExpPersonalized] = useState<boolean>(false);
   const [showInlineNewExtra, setShowInlineNewExtra] = useState(false);
@@ -407,7 +409,9 @@ export const GestorBarberView: React.FC = () => {
   const barberCategories = useMemo(() => {
     const defaultCats = ['Cortes', 'Barbas', 'Signature', 'Experiências', 'Extras'];
     const dynamicCats = Array.from(new Set(barberServices.map(s => s.category).filter(Boolean)));
-    const merged = Array.from(new Set([...defaultCats, ...dynamicCats, ...customCategories]));
+    // Categorias predefinidas so aparecem se tiverem servicos (assim podem ser eliminadas); 'Extras' mantem-se sempre
+    const visibleDefaults = defaultCats.filter(c => c === 'Extras' || dynamicCats.some(d => d.toLowerCase() === c.toLowerCase()));
+    const merged = Array.from(new Set([...visibleDefaults, ...dynamicCats, ...customCategories]));
     return ['TODOS', ...merged];
   }, [barberServices, customCategories]);
 
@@ -497,6 +501,7 @@ export const GestorBarberView: React.FC = () => {
     setSelectedExtraIds([]);
     setIsExperience(false);
     setExpConfigDraft(undefined);
+    setScheduleConfigDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -518,6 +523,11 @@ export const GestorBarberView: React.FC = () => {
     setExpConfigDraft(
       service.experienceConfig
         ? JSON.parse(JSON.stringify(service.experienceConfig))
+        : undefined
+    );
+    setScheduleConfigDraft(
+      service.scheduleConfig
+        ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
     setExpPersonalized(!!service.experienceConfig?.enabled);
@@ -568,6 +578,7 @@ export const GestorBarberView: React.FC = () => {
     const durNum = parseInt(newServDur, 10) || 15;
 
     const experienceConfig = isExperience ? expConfigDraft : undefined;
+    const scheduleConfig = scheduleConfigDraft?.enabled ? scheduleConfigDraft : undefined;
 
     if (editingService) {
       await updateService({
@@ -580,6 +591,7 @@ export const GestorBarberView: React.FC = () => {
         durationMinutes: durNum,
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        scheduleConfig,
       });
     } else {
       await addService({
@@ -593,6 +605,7 @@ export const GestorBarberView: React.FC = () => {
         iconName: '',
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        scheduleConfig,
       });
     }
 
@@ -2012,6 +2025,14 @@ export const GestorBarberView: React.FC = () => {
                   )}
                 </View>
               )}
+
+              {/* Horários Específicos do Serviço (Semanal / Mensal / Datas Exatas) */}
+              <ServiceScheduleEditor
+                value={scheduleConfigDraft}
+                onChange={setScheduleConfigDraft}
+                variant="dark"
+                accentColor={Theme.colors.barber.accent}
+              />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}
               <ExperienceConfigSection

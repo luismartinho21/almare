@@ -1,6 +1,6 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
-import { Appointment, SalonBranch, StaffMember } from '../types';
+import { Appointment, SalonBranch, Service, StaffMember } from '../types';
 import { Theme } from '../constants/theme';
 import {
   MORNING_SLOTS,
@@ -9,6 +9,9 @@ import {
   isSalonOpenDay,
   isCoupleExperienceOpenDay,
   isCoupleExperienceValidSlot,
+  isDateAllowedForServices,
+  isSlotAllowedForServices,
+  hasCustomServiceSchedule,
   getOccupiedSlots,
   getPartnerBlockedSlots,
   timeToMinutes,
@@ -36,6 +39,7 @@ interface TimeSlotPickerProps {
   durationMinutes?: number;
   requiresPartnerAvailability?: boolean;
   oppositeBranchStaff?: StaffMember[];
+  selectedServices?: Service[];
 }
 
 export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
@@ -51,6 +55,7 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
   durationMinutes = 30,
   requiresPartnerAvailability = false,
   oppositeBranchStaff = [],
+  selectedServices = [],
 }) => {
   const isBarber = branch === 'barber';
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.accent;
@@ -68,14 +73,20 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
   const todayStr = useMemo(() => getTodayDateString(currentTime), [currentTime]);
   const isSelectedToday = selectedDate === todayStr;
 
-  // Generate next 10 days
+  const hasCustomSchedule = useMemo(
+    () => hasCustomServiceSchedule(selectedServices),
+    [selectedServices]
+  );
+
+  // Generate next 10 days (or 35 days when a service has custom monthly/specific schedule)
   const nextDays = useMemo(() => {
     const dates = [];
     const today = currentTime;
     const currentMins = getCurrentTimeMinutes(currentTime);
     const lastSlotMins = timeToMinutes('18:30');
+    const horizonDays = hasCustomSchedule ? 35 : 10;
 
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < horizonDays; i++) {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
 
@@ -83,9 +94,11 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
       const isToday = i === 0;
 
       const dayOfWeek = d.getDay();
-      const isOpenDay = requiresPartnerAvailability
+      const isBaseOpenDay = requiresPartnerAvailability
         ? (dayOfWeek === 3 || dayOfWeek === 4 || dayOfWeek === 5) // Quarta a Sexta para Grand Romance Experience
         : (dayOfWeek !== 0 && dayOfWeek !== 1); // Terça a Sábado
+      const isServiceDateAllowed = isDateAllowedForServices(fullStr, selectedServices);
+      const isOpenDay = isBaseOpenDay && isServiceDateAllowed;
       const isTodayExpired = isToday && currentMins >= lastSlotMins;
       const isOpen = isOpenDay;
 
@@ -104,14 +117,14 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
       });
     }
     return dates;
-  }, [currentTime, requiresPartnerAvailability]);
+  }, [currentTime, requiresPartnerAvailability, hasCustomSchedule, selectedServices]);
 
   const isCurrentDateOpen = useMemo(() => {
-    if (requiresPartnerAvailability) {
-      return isCoupleExperienceOpenDay(selectedDate);
-    }
-    return isSalonOpenDay(selectedDate);
-  }, [selectedDate, requiresPartnerAvailability]);
+    const baseOpen = requiresPartnerAvailability
+      ? isCoupleExperienceOpenDay(selectedDate)
+      : isSalonOpenDay(selectedDate);
+    return baseOpen && isDateAllowedForServices(selectedDate, selectedServices);
+  }, [selectedDate, requiresPartnerAvailability, selectedServices]);
 
   // Slots em que o ramo oposto (Masculino/Feminino) está sem vagas para Experiência a 2
   const partnerBlockedSlots = useMemo(() => {
@@ -150,25 +163,30 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
     oppositeBranchStaff,
   ]);
 
-  // Apenas horários futuros aparecem para o dia de hoje; para dias futuros, aparecem todos
+  // Apenas horários futuros e permitidos pelo serviço aparecem
   const visibleMorningSlots = useMemo(() => {
     if (requiresPartnerAvailability) return [];
-    if (!isSelectedToday) return MORNING_SLOTS;
-    return MORNING_SLOTS.filter(slot => !isSlotInPast(slot, selectedDate, currentTime));
-  }, [isSelectedToday, selectedDate, currentTime, requiresPartnerAvailability]);
+    const allowed = MORNING_SLOTS.filter(slot => isSlotAllowedForServices(slot, selectedServices));
+    if (!isSelectedToday) return allowed;
+    return allowed.filter(slot => !isSlotInPast(slot, selectedDate, currentTime));
+  }, [isSelectedToday, selectedDate, currentTime, requiresPartnerAvailability, selectedServices]);
 
   const visibleAfternoonSlots = useMemo(() => {
-    const baseAfternoon = requiresPartnerAvailability
-      ? AFTERNOON_SLOTS.filter(slot => isCoupleExperienceValidSlot(slot))
-      : AFTERNOON_SLOTS;
+    const baseAfternoon = (
+      requiresPartnerAvailability
+        ? AFTERNOON_SLOTS.filter(slot => isCoupleExperienceValidSlot(slot))
+        : AFTERNOON_SLOTS
+    ).filter(slot => isSlotAllowedForServices(slot, selectedServices));
     if (!isSelectedToday) return baseAfternoon;
     return baseAfternoon.filter(slot => !isSlotInPast(slot, selectedDate, currentTime));
-  }, [isSelectedToday, selectedDate, currentTime, requiresPartnerAvailability]);
+  }, [isSelectedToday, selectedDate, currentTime, requiresPartnerAvailability, selectedServices]);
 
   const availableSlots = useMemo(() => {
     if (!isCurrentDateOpen) return [];
-    return ALL_WORKING_SLOTS.filter(slot => !occupiedSlots.has(slot));
-  }, [isCurrentDateOpen, occupiedSlots]);
+    return ALL_WORKING_SLOTS.filter(
+      slot => !occupiedSlots.has(slot) && isSlotAllowedForServices(slot, selectedServices)
+    );
+  }, [isCurrentDateOpen, occupiedSlots, selectedServices]);
 
   const isAllOccupied = isCurrentDateOpen && availableSlots.length === 0;
 
@@ -182,7 +200,7 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
       return;
     }
 
-    if (!selectedTimeSlot || occupiedSlots.has(selectedTimeSlot)) {
+    if (!selectedTimeSlot || occupiedSlots.has(selectedTimeSlot) || !availableSlots.includes(selectedTimeSlot)) {
       onSelectTimeSlot(availableSlots[0]);
     }
   }, [isCurrentDateOpen, availableSlots, occupiedSlots, selectedDate, staffMember, isNoPreference]);
@@ -246,7 +264,9 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
               }}
             >
               {!isCurrentDateOpen
-                ? 'Salão encerrado nesta data'
+                ? hasCustomSchedule && isSalonOpenDay(selectedDate)
+                  ? 'Serviço disponível apenas em datas específicas'
+                  : 'Salão encerrado nesta data'
                 : absenceInfo?.isAbsent
                 ? `Profissional temporariamente ausente (${absenceInfo.label})`
                 : isAllOccupied

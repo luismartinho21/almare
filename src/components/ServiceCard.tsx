@@ -7,6 +7,7 @@ import {
   ExperienceRestaurant,
 } from '../types';
 import { Theme } from '../constants/theme';
+import { formatServiceScheduleSummary } from '../utils/scheduleHelper';
 
 interface ServiceCardProps {
   service: Service;
@@ -167,6 +168,25 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
                 </Text>
               </View>
             </View>
+          </View>
+        )}
+
+        {service.scheduleConfig?.enabled && (
+          <View
+            style={{
+              alignSelf: 'flex-start',
+              marginBottom: 8,
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: isBarber ? 'rgba(212,175,55,0.45)' : '#E5DEC9',
+              backgroundColor: isBarber ? '#252117' : '#FAF6EE',
+            }}
+          >
+            <Text style={{ fontSize: 10.5, fontWeight: '700', color: accentColor }}>
+              📅 {formatServiceScheduleSummary(service.scheduleConfig)}
+            </Text>
           </View>
         )}
 

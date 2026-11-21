@@ -80,7 +80,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
 
       return true;
     });
-  }, [allCompletedAppointments, revenueBranch, revenuePeriod, revenueSearch, todayStr]);
+  }, [allCompletedAppointments, activeBranch, revenuePeriod, revenueSearch, todayStr]);
 
   // 3. Computed revenue metrics
   const revenueMetrics = useMemo(() => {
@@ -146,7 +146,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
       monthCount: monthApps.length,
       staffBreakdown,
     };
-  }, [filteredCompletedAppointments, allCompletedAppointments, revenueBranch, todayStr]);
+  }, [filteredCompletedAppointments, allCompletedAppointments, activeBranch, todayStr]);
 
   return (
     <View style={styles.container}>

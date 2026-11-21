@@ -16,6 +16,9 @@ import {
   isSalonOpenDay,
   isCoupleExperienceOpenDay,
   isCoupleExperienceValidSlot,
+  isDateAllowedForServices,
+  isSlotAllowedForServices,
+  getInitialBookingDateForServices,
   ALL_WORKING_SLOTS,
   getInitialBookingDate,
 } from '../utils/scheduleHelper';
@@ -141,7 +144,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
   if (isCoupleExperienceSelected !== prevCoupleExp) {
     setPrevCoupleExp(isCoupleExperienceSelected);
     if (isCoupleExperienceSelected && !isCoupleExperienceOpenDay(selectedDate)) {
-      setSelectedDate(getInitialBookingDate(new Date(), true));
+      setSelectedDate(getInitialBookingDateForServices(selectedServices, new Date(), true));
       setSelectedTimeSlot('');
     }
   }
@@ -150,6 +153,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
   const handleToggleService = (service: Service) => {
     setSelectedServices(prev => {
       const exists = prev.some(s => s.id === service.id);
+      let nextServices: Service[];
       if (exists) {
         // Limpar escolha de experiência se for desselecionado
         if (service.experienceConfig?.enabled) {
@@ -160,13 +164,26 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
           });
         }
         if (service.compatibleExtraIds && service.compatibleExtraIds.length > 0) {
-          return prev.filter(s => s.id !== service.id && !service.compatibleExtraIds!.includes(s.id));
+          nextServices = prev.filter(s => s.id !== service.id && !service.compatibleExtraIds!.includes(s.id));
+        } else {
+          nextServices = prev.filter(s => s.id !== service.id);
         }
-        return prev.filter(s => s.id !== service.id);
       } else {
         // Ao selecionar uma experiência exclusiva, abre automaticamente a aba inline logo abaixo do cartão
-        return [...prev, service];
+        nextServices = [...prev, service];
       }
+
+      // Se os serviços selecionados têm horários personalizados e a data atual não é permitida, avança para a próxima data válida
+      if (nextServices.length > 0 && !isDateAllowedForServices(selectedDate, nextServices)) {
+        const nextCouple = nextServices.some(s => s.experienceConfig?.enabled);
+        const nextValid = getInitialBookingDateForServices(nextServices, new Date(), nextCouple);
+        if (nextValid !== selectedDate) {
+          setSelectedDate(nextValid);
+          setSelectedTimeSlot('');
+        }
+      }
+
+      return nextServices;
     });
   };
 
@@ -219,6 +236,9 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
   // Check if a specific slot is available for a staff member or whole team (and opposite branch if Experience)
   const checkSlotAvailability = (targetStaff: StaffMember | null, noPref: boolean, slot: string): boolean => {
     if (!isSalonOpenDay(selectedDate) || !slot) return false;
+    if (!isDateAllowedForServices(selectedDate, selectedServices) || !isSlotAllowedForServices(slot, selectedServices)) {
+      return false;
+    }
     if (isCoupleExperienceSelected) {
       if (!isCoupleExperienceOpenDay(selectedDate) || !isCoupleExperienceValidSlot(slot)) {
         return false;
@@ -265,6 +285,12 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
   };
 
   const getUnavailableSlotMessage = (targetStaff: StaffMember | null, noPref: boolean, slot: string): string => {
+    if (!isDateAllowedForServices(selectedDate, selectedServices)) {
+      return 'Um dos serviços selecionados apenas está disponível em dias específicos. Por favor escolha uma data disponível no calendário.';
+    }
+    if (slot && !isSlotAllowedForServices(slot, selectedServices)) {
+      return 'Um dos serviços selecionados não está disponível neste horário. Por favor escolha outra hora disponível.';
+    }
     if (isCoupleExperienceSelected) {
       if (!isCoupleExperienceOpenDay(selectedDate)) {
         return 'A Grand Romance Experience apenas está disponível às Quartas, Quintas e Sextas-feiras.';
@@ -745,6 +771,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                         durationMinutes={totalDuration}
                         requiresPartnerAvailability={isCoupleExperienceSelected}
                         oppositeBranchStaff={oppositeBranchStaff}
+                        selectedServices={selectedServices}
                       />
 
                       {/* Proceed to checkout button */}
@@ -829,6 +856,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                         durationMinutes={totalDuration}
                         requiresPartnerAvailability={isCoupleExperienceSelected}
                         oppositeBranchStaff={oppositeBranchStaff}
+                        selectedServices={selectedServices}
                       />
 
                       {/* Proceed to checkout button */}
