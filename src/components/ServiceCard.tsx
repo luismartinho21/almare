@@ -510,7 +510,7 @@ const InlineExperienceAccordion: React.FC<InlineExperienceAccordionProps> = ({
               ✨ Reserva Concierge &amp; Voucher de Jantar
             </Text>
             <Text style={{ fontSize: 10.5, color: isBarber ? '#D4D4D8' : '#4B5563', marginTop: 2, lineHeight: 15 }}>
-              O horário fica pré-reservado na hora. Como inclui reserva privada de mesa e menu no restaurante parceiro + 2 especialistas em simultâneo, a validação do voucher é feita por MB WAY ou Transferência até 24h antes.
+              A marcação fica pendente de pagamento até indicar como paga por NIB/IBAN ou Entidade e Referência (até 24h antes). Assim que indicar como paga, o gestor recebe automaticamente a confirmação da marcação e do pagamento.
             </Text>
           </View>
 

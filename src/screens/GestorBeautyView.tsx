@@ -85,6 +85,7 @@ export const GestorBeautyView: React.FC = () => {
   const [isExperience, setIsExperience] = useState<boolean>(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
+  const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState<boolean>(false);
   const [expPersonalized, setExpPersonalized] = useState<boolean>(false);
   const [showInlineNewExtra, setShowInlineNewExtra] = useState(false);
@@ -283,6 +284,7 @@ export const GestorBeautyView: React.FC = () => {
     setIsExperience(false);
     setExpConfigDraft(undefined);
     setScheduleConfigDraft(undefined);
+    setDefaultStaffIdDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -311,6 +313,7 @@ export const GestorBeautyView: React.FC = () => {
         ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
+    setDefaultStaffIdDraft(service.defaultStaffId || undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -373,6 +376,7 @@ export const GestorBeautyView: React.FC = () => {
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
         scheduleConfig,
+        defaultStaffId: defaultStaffIdDraft || undefined,
       });
     } else {
       await addService({
@@ -387,6 +391,7 @@ export const GestorBeautyView: React.FC = () => {
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
         scheduleConfig,
+        defaultStaffId: defaultStaffIdDraft || undefined,
       });
     }
 
@@ -1065,7 +1070,7 @@ export const GestorBeautyView: React.FC = () => {
                               onPress={() => {
                                 const url = getGestorExperiencePaymentWhatsAppUrl(
                                   app,
-                                  config.mbwayPhone || config.beautyPhone,
+                                  config.mbwayPhoneBeauty || config.beautyPhone,
                                   config.ibanNumber
                                 );
                                 Linking.openURL(url);
@@ -1692,6 +1697,9 @@ export const GestorBeautyView: React.FC = () => {
                 onChange={setScheduleConfigDraft}
                 variant="light"
                 accentColor={Theme.colors.beauty.accent}
+                staffList={beautyStaff}
+                defaultStaffId={defaultStaffIdDraft}
+                onChangeDefaultStaffId={setDefaultStaffIdDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}

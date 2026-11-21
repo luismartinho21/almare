@@ -323,6 +323,25 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     return ALL_WORKING_SLOTS.some(slot => checkSlotAvailability(targetStaff, noPref, slot));
   };
 
+  const goToStep2 = () => {
+    if (selectedServices.length === 0) return;
+    // Aplica pré-seleção de especialista configurada no serviço (se ainda não houver escolha manual ou ao avançar)
+    const serviceWithStaff = selectedServices.find(s => Boolean(s.defaultStaffId));
+    if (serviceWithStaff?.defaultStaffId === 'no_preference') {
+      setIsNoPreference(true);
+      setSelectedStaff(null);
+      setSelectedTimeSlot('');
+    } else if (serviceWithStaff?.defaultStaffId) {
+      const matched = branchStaff.find(m => m.id === serviceWithStaff.defaultStaffId);
+      if (matched) {
+        setSelectedStaff(matched);
+        setIsNoPreference(false);
+        setSelectedTimeSlot('');
+      }
+    }
+    setCurrentStep(2);
+  };
+
   // Determine effective staff for checkout based on accumulated duration
   const getEffectiveStaff = (): StaffMember => {
     if (!isNoPreference && selectedStaff) {
@@ -454,7 +473,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
             currentStep === 2 && { borderBottomColor: accentColor, borderBottomWidth: 2 },
           ]}
           onPress={() => {
-            if (selectedServices.length > 0) setCurrentStep(2);
+            if (selectedServices.length > 0) goToStep2();
           }}
           disabled={selectedServices.length === 0}
           activeOpacity={0.7}
@@ -660,7 +679,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                   setActiveExpModalService(unchosenExp);
                   return;
                 }
-                setCurrentStep(2);
+                goToStep2();
               }}
               disabled={selectedServices.length === 0}
               activeOpacity={0.8}

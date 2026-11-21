@@ -260,15 +260,25 @@ export const saveClientHistoryNote = async (note: ClientHistoryNote): Promise<Cl
 };
 
 // --- BUSINESS CONFIG ---
-const LEGACY_FAKE_PHONES = ['+351 912 345 678', '+351 912 345 679', '912345678', '912345679'];
+const LEGACY_FAKE_PHONES = [
+  '+351 912 345 678',
+  '+351 912 345 679',
+  '912345678',
+  '912345679',
+  '+351 914 098 280',
+  '914 098 280',
+  '914098280',
+];
 
 /**
  * Replaces leftover demo values (fake phones/addresses/names) that may still be
  * stored locally or in the cloud with the real Almare identity.
  */
 export const migrateLegacyConfig = (c: BusinessConfig): BusinessConfig => {
-  const fixPhone = (p?: string) =>
-    !p || LEGACY_FAKE_PHONES.includes(p.trim()) ? '+351 914 098 280' : p;
+  const fixPhone = (p: string | undefined, realPhone: string) =>
+    !p || LEGACY_FAKE_PHONES.includes(p.trim()) ? realPhone : p;
+  const fixMbway = (p: string | undefined, defVal: string) =>
+    !p || LEGACY_FAKE_PHONES.includes(p.trim()) ? defVal : p;
   const fixAddr = (a: string | undefined, real: string) =>
     !a || /Rua Principal Almare/i.test(a) ? real : a;
   const fixName = (n: string | undefined, real: string) =>
@@ -277,10 +287,12 @@ export const migrateLegacyConfig = (c: BusinessConfig): BusinessConfig => {
     ...c,
     barberShopName: fixName(c.barberShopName, INITIAL_BUSINESS_CONFIG.barberShopName),
     barberAddress: fixAddr(c.barberAddress, INITIAL_BUSINESS_CONFIG.barberAddress),
-    barberPhone: fixPhone(c.barberPhone),
+    barberPhone: fixPhone(c.barberPhone, INITIAL_BUSINESS_CONFIG.barberPhone),
     beautyShopName: fixName(c.beautyShopName, INITIAL_BUSINESS_CONFIG.beautyShopName),
     beautyAddress: fixAddr(c.beautyAddress, INITIAL_BUSINESS_CONFIG.beautyAddress),
-    beautyPhone: fixPhone(c.beautyPhone),
+    beautyPhone: fixPhone(c.beautyPhone, INITIAL_BUSINESS_CONFIG.beautyPhone),
+    mbwayPhone: fixMbway(c.mbwayPhone, INITIAL_BUSINESS_CONFIG.mbwayPhone || '963 481 900'),
+    mbwayPhoneBeauty: fixMbway(c.mbwayPhoneBeauty, INITIAL_BUSINESS_CONFIG.mbwayPhoneBeauty || '967 753 040'),
   };
 };
 
@@ -298,7 +310,11 @@ export const loadBusinessConfig = async (): Promise<BusinessConfig> => {
       barberOpenDays: (parsed.barberOpenDays || INITIAL_BUSINESS_CONFIG.barberOpenDays).replace('09:00 - 12:00', '09:30 - 12:30'),
       beautyOpenDays: (parsed.beautyOpenDays || INITIAL_BUSINESS_CONFIG.beautyOpenDays).replace('09:00 - 12:00', '09:30 - 12:30'),
       mbwayPhone: parsed.mbwayPhone ?? INITIAL_BUSINESS_CONFIG.mbwayPhone,
+      mbwayPhoneBeauty: parsed.mbwayPhoneBeauty ?? INITIAL_BUSINESS_CONFIG.mbwayPhoneBeauty,
       ibanNumber: parsed.ibanNumber ?? INITIAL_BUSINESS_CONFIG.ibanNumber,
+      nibNumber: parsed.nibNumber ?? INITIAL_BUSINESS_CONFIG.nibNumber,
+      multibancoEntity: parsed.multibancoEntity ?? INITIAL_BUSINESS_CONFIG.multibancoEntity,
+      multibancoReference: parsed.multibancoReference ?? INITIAL_BUSINESS_CONFIG.multibancoReference,
       paymentHolder: parsed.paymentHolder ?? INITIAL_BUSINESS_CONFIG.paymentHolder,
       pins: {
         ...INITIAL_ROLE_PINS,

@@ -6,7 +6,7 @@ import {
   TextInput,
   StyleSheet,
 } from 'react-native';
-import { ServiceScheduleConfig } from '../types';
+import { ServiceScheduleConfig, StaffMember } from '../types';
 import {
   ALL_WORKING_SLOTS,
   formatServiceScheduleSummary,
@@ -18,6 +18,9 @@ interface ServiceScheduleEditorProps {
   onChange: (next: ServiceScheduleConfig | undefined) => void;
   variant?: 'dark' | 'light';
   accentColor?: string;
+  staffList?: StaffMember[];
+  defaultStaffId?: string;
+  onChangeDefaultStaffId?: (staffId: string | undefined) => void;
 }
 
 const WEEKDAYS = [
@@ -35,6 +38,9 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
   onChange,
   variant = 'dark',
   accentColor = '#D4AF37',
+  staffList = [],
+  defaultStaffId,
+  onChangeDefaultStaffId,
 }) => {
   const isDark = variant === 'dark';
   const enabled = Boolean(value?.enabled);
@@ -333,6 +339,73 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
           ) : null}
         </View>
       )}
+
+      {/* Pré-seleção de Especialista para este Serviço */}
+      {onChangeDefaultStaffId && (
+        <View style={[styles.staffSection, { borderTopColor: isDark ? 'rgba(156,163,175,0.18)' : 'rgba(156,163,175,0.28)' }]}>
+          <Text style={[styles.sectionLabel, { color: subColor }]}>
+            👤 ESPECIALISTA PRÉ-SELECIONADO (OPCIONAL)
+          </Text>
+          <Text style={[styles.hintText, { color: subColor }]}>
+            Defina se este serviço abre automaticamente com um especialista específico ou em &quot;Sem preferência&quot;:
+          </Text>
+          <View style={styles.pillsRow}>
+            <TouchableOpacity
+              style={[
+                styles.dayPill,
+                {
+                  backgroundColor: !defaultStaffId ? accentColor : chipBg,
+                  borderColor: !defaultStaffId ? accentColor : chipBorder,
+                },
+              ]}
+              onPress={() => onChangeDefaultStaffId(undefined)}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.dayPillText, { color: !defaultStaffId ? '#111' : chipText }]}>
+                Cliente escolhe
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.dayPill,
+                {
+                  backgroundColor: defaultStaffId === 'no_preference' ? accentColor : chipBg,
+                  borderColor: defaultStaffId === 'no_preference' ? accentColor : chipBorder,
+                },
+              ]}
+              onPress={() => onChangeDefaultStaffId('no_preference')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.dayPillText, { color: defaultStaffId === 'no_preference' ? '#111' : chipText }]}>
+                Sem preferência
+              </Text>
+            </TouchableOpacity>
+
+            {staffList.map(member => {
+              const active = defaultStaffId === member.id;
+              return (
+                <TouchableOpacity
+                  key={member.id}
+                  style={[
+                    styles.dayPill,
+                    {
+                      backgroundColor: active ? accentColor : chipBg,
+                      borderColor: active ? accentColor : chipBorder,
+                    },
+                  ]}
+                  onPress={() => onChangeDefaultStaffId(member.id)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.dayPillText, { color: active ? '#111' : chipText }]}>
+                    {member.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      )}
     </View>
   );
 };
@@ -513,5 +586,10 @@ const styles = StyleSheet.create({
   summaryText: {
     fontSize: 11.5,
     fontWeight: '700',
+  },
+  staffSection: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
   },
 });

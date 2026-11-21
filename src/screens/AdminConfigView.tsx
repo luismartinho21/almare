@@ -191,7 +191,7 @@ export const AdminConfigView: React.FC = () => {
   const [staffPin, setStaffPin] = useState(config.pins?.staffPin || INITIAL_ROLE_PINS.staffPin);
 
   // Payment details for Experiences (MB WAY & IBAN 24h before)
-  const [mbwayPhone, setMbwayPhone] = useState(config.mbwayPhone || '914 098 280');
+  const [mbwayPhone, setMbwayPhone] = useState(config.mbwayPhone || '963 481 900');
   const [ibanNumber, setIbanNumber] = useState(config.ibanNumber || '');
   const [paymentHolder, setPaymentHolder] = useState(config.paymentHolder || 'Almare — Barbearia & Estética');
   const [prevConfig, setPrevConfig] = useState(config);
@@ -210,7 +210,7 @@ export const AdminConfigView: React.FC = () => {
     setBarberPin(config.pins?.gestorBarberPin || INITIAL_ROLE_PINS.gestorBarberPin);
     setBeautyPin(config.pins?.gestorBeautyPin || INITIAL_ROLE_PINS.gestorBeautyPin);
     setStaffPin(config.pins?.staffPin || INITIAL_ROLE_PINS.staffPin);
-    setMbwayPhone(config.mbwayPhone || '914 098 280');
+    setMbwayPhone(config.mbwayPhone || '963 481 900');
     setIbanNumber(config.ibanNumber || '');
     setPaymentHolder(config.paymentHolder || 'Almare — Barbearia & Estética');
   }
@@ -237,6 +237,7 @@ export const AdminConfigView: React.FC = () => {
   const [isExperience, setIsExperience] = useState(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
+  const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState(false);
   const [expPersonalized, setExpPersonalized] = useState(false);
 
@@ -320,7 +321,7 @@ export const AdminConfigView: React.FC = () => {
       beautyAddress: beautyAddr,
       beautyPhone,
       beautyOpenDays: beautyHours,
-      mbwayPhone: mbwayPhone.trim() || '914 098 280',
+      mbwayPhone: mbwayPhone.trim() || '963 481 900',
       ibanNumber: ibanNumber.trim(),
       paymentHolder: paymentHolder.trim() || 'Almare — Barbearia & Estética',
       pins: {
@@ -348,6 +349,7 @@ export const AdminConfigView: React.FC = () => {
     setIsExperience(false);
     setExpConfigDraft(undefined);
     setScheduleConfigDraft(undefined);
+    setDefaultStaffIdDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -377,6 +379,7 @@ export const AdminConfigView: React.FC = () => {
         ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
+    setDefaultStaffIdDraft(service.defaultStaffId || undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -415,6 +418,7 @@ export const AdminConfigView: React.FC = () => {
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
         scheduleConfig,
+        defaultStaffId: defaultStaffIdDraft || undefined,
       });
     } else {
       await addService({
@@ -429,6 +433,7 @@ export const AdminConfigView: React.FC = () => {
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
         scheduleConfig,
+        defaultStaffId: defaultStaffIdDraft || undefined,
       });
     }
 
@@ -589,7 +594,7 @@ export const AdminConfigView: React.FC = () => {
                   style={styles.input}
                   value={mbwayPhone}
                   onChangeText={setMbwayPhone}
-                  placeholder="Ex: 914 098 280"
+                  placeholder="Ex: 963 481 900 / 967 753 040"
                   placeholderTextColor="#71717A"
                 />
               </View>
@@ -1355,6 +1360,9 @@ export const AdminConfigView: React.FC = () => {
                 onChange={setScheduleConfigDraft}
                 variant="dark"
                 accentColor={Theme.colors.brandSecondary}
+                staffList={staff.filter(s => s.branch === newServBranch)}
+                defaultStaffId={defaultStaffIdDraft}
+                onChangeDefaultStaffId={setDefaultStaffIdDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}

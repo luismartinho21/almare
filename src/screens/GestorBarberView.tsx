@@ -86,6 +86,7 @@ export const GestorBarberView: React.FC = () => {
   const [isExperience, setIsExperience] = useState<boolean>(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
+  const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState<boolean>(false);
   const [expPersonalized, setExpPersonalized] = useState<boolean>(false);
   const [showInlineNewExtra, setShowInlineNewExtra] = useState(false);
@@ -502,6 +503,7 @@ export const GestorBarberView: React.FC = () => {
     setIsExperience(false);
     setExpConfigDraft(undefined);
     setScheduleConfigDraft(undefined);
+    setDefaultStaffIdDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -530,6 +532,7 @@ export const GestorBarberView: React.FC = () => {
         ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
+    setDefaultStaffIdDraft(service.defaultStaffId || undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -592,6 +595,7 @@ export const GestorBarberView: React.FC = () => {
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
         scheduleConfig,
+        defaultStaffId: defaultStaffIdDraft || undefined,
       });
     } else {
       await addService({
@@ -606,6 +610,7 @@ export const GestorBarberView: React.FC = () => {
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
         scheduleConfig,
+        defaultStaffId: defaultStaffIdDraft || undefined,
       });
     }
 
@@ -2032,6 +2037,9 @@ export const GestorBarberView: React.FC = () => {
                 onChange={setScheduleConfigDraft}
                 variant="dark"
                 accentColor={Theme.colors.barber.accent}
+                staffList={barberStaff}
+                defaultStaffId={defaultStaffIdDraft}
+                onChangeDefaultStaffId={setDefaultStaffIdDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}

@@ -101,13 +101,18 @@ const sanitizeForFirestore = <T,>(data: T): T => JSON.parse(JSON.stringify(data)
  * Also detects newly added appointments after initial load for live Gestor/Staff notifications.
  */
 export const subscribeToCloudAppointments = (
-  onData: (appointments: Appointment[], newlyAdded: Appointment[]) => void,
+  onData: (
+    appointments: Appointment[],
+    newlyAdded: Appointment[],
+    paymentReported: Appointment[]
+  ) => void,
   initialLocal: Appointment[]
 ): Unsubscribe | null => {
   if (!dbInstance || !isConnected) return null;
 
   let isInitialSnapshot = true;
   const knownIds = new Set<string>();
+  const knownPaymentStatuses = new Map<string, string | undefined>();
 
   try {
     const colRef = collection(dbInstance, 'appointments');
@@ -118,6 +123,7 @@ export const subscribeToCloudAppointments = (
           // Cloud collection is genuinely empty on server: Seed from local initial appointments
           for (const item of initialLocal) {
             knownIds.add(item.id);
+            knownPaymentStatuses.set(item.id, item.experiencePaymentStatus);
             await setDoc(doc(dbInstance!, 'appointments', item.id), sanitizeForFirestore(item));
           }
           isInitialSnapshot = false;
@@ -125,13 +131,22 @@ export const subscribeToCloudAppointments = (
         }
 
         const newlyAdded: Appointment[] = [];
+        const paymentReported: Appointment[] = [];
 
         if (!isInitialSnapshot) {
           snapshot.docChanges().forEach(change => {
-            if (change.type === 'added') {
-              const data = change.doc.data() as Appointment;
-              if (data && data.id && !knownIds.has(data.id)) {
-                newlyAdded.push(data);
+            const data = change.doc.data() as Appointment;
+            if (!data || !data.id) return;
+
+            if (change.type === 'added' && !knownIds.has(data.id)) {
+              newlyAdded.push(data);
+            } else if (change.type === 'modified') {
+              const prevStatus = knownPaymentStatuses.get(data.id);
+              if (
+                data.experiencePaymentStatus === 'client_reported_paid' &&
+                prevStatus !== 'client_reported_paid'
+              ) {
+                paymentReported.push(data);
               }
             }
           });
@@ -142,6 +157,7 @@ export const subscribeToCloudAppointments = (
           const item = docSnap.data() as Appointment;
           if (item && item.id) {
             knownIds.add(item.id);
+            knownPaymentStatuses.set(item.id, item.experiencePaymentStatus);
             items.push(item);
           }
         });
@@ -153,7 +169,7 @@ export const subscribeToCloudAppointments = (
 
         // Save to local backup storage
         await saveAppointments(items);
-        onData(items, newlyAdded);
+        onData(items, newlyAdded, paymentReported);
       },
       err => {
         console.warn('[Firebase Cloud] appointments listener error:', err);

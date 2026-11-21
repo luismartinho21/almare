@@ -151,7 +151,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
             <View style={styles.totalRow}>
               <Text style={[styles.totalLabel, { color: isBarber ? '#E5E7EB' : '#374151' }]}>
-                {experienceSelection ? 'TOTAL EXPERIÊNCIA (ATÉ 24H ANTES):' : 'TOTAL A PAGAR NO SALÃO:'}
+                {experienceSelection ? 'TOTAL EXPERIÊNCIA (NIB/IBAN OU ENT./REF.):' : 'TOTAL A PAGAR NO SALÃO:'}
               </Text>
               <Text style={[styles.totalValue, { color: accentColor }]}>
                 {totalPrice.toFixed(2)} €{' '}
@@ -163,7 +163,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
             {experienceSelection && (
               <Text style={{ fontSize: 10.5, color: accentColor, fontWeight: '700', marginBottom: 4, lineHeight: 14 }}>
-                ✨ A sua vaga fica pré-reservada já. No ecrã seguinte receberá os dados MB WAY / Transferência para validar o voucher do restaurante até 24h antes.
+                ⏳ A marcação fica pendente até indicar como paga no ecrã seguinte (por NIB/IBAN ou Entidade e Referência até 24h antes), enviando aí a confirmação ao gestor.
               </Text>
             )}
 

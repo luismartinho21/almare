@@ -58,6 +58,7 @@ export interface Service {
   compatibleExtraIds?: string[]; // IDs dos extras específicos que podem ser associados a este serviço
   experienceConfig?: ServiceExperienceConfig; // Configuração especial de experiência (ex: restaurante e menu)
   scheduleConfig?: ServiceScheduleConfig; // Horários personalizados do serviço (semanal, mensal ou datas específicas)
+  defaultStaffId?: string; // ID do especialista pré-selecionado ou 'no_preference' (omitido = cliente escolhe)
 }
 
 export interface StaffMember {
@@ -95,7 +96,8 @@ export interface Appointment {
   serviceDuration: number; // Grand total duration (min)
   servicesList?: Service[]; // Full array of selected services
   experienceSelection?: BookingExperienceSelection; // Detalhes do restaurante e menu escolhidos
-  experiencePaymentStatus?: 'pending' | 'paid'; // Estado de validação MB WAY / Transferência até 24h antes
+  experiencePaymentStatus?: 'pending' | 'client_reported_paid' | 'paid'; // Estado do pagamento NIB/IBAN ou Entidade/Referência
+  paymentReportedAt?: string; // Data/hora em que o cliente indicou que pagou
   linkedAppointmentId?: string; // ID da marcação espelho no ramo oposto (Experiência a 2)
   isExperiencePartnerSlot?: boolean; // Bloqueio automático do acompanhante no outro ramo
   staffId: string;
@@ -141,6 +143,10 @@ export interface BusinessConfig {
   slotIntervalMinutes: number;
   pins: RolePinsConfig;
   mbwayPhone?: string;
+  mbwayPhoneBeauty?: string;
   ibanNumber?: string;
+  nibNumber?: string;
+  multibancoEntity?: string;
+  multibancoReference?: string;
   paymentHolder?: string;
 }

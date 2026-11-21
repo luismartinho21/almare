@@ -19,8 +19,12 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.badge;
   const { config, updateConfig } = useApp();
 
+  const defaultMbway = isBarber ? '963 481 900' : '967 753 040';
+  const currentBranchMbway = isBarber
+    ? (config.mbwayPhone || defaultMbway)
+    : (config.mbwayPhoneBeauty || defaultMbway);
   const [expanded, setExpanded] = useState(false);
-  const [mbwayPhone, setMbwayPhone] = useState(config.mbwayPhone || '914 098 280');
+  const [mbwayPhone, setMbwayPhone] = useState(currentBranchMbway);
   const [ibanNumber, setIbanNumber] = useState(config.ibanNumber || '');
   const [paymentHolder, setPaymentHolder] = useState(config.paymentHolder || 'Almare — Barbearia & Estética');
   const [savedNotice, setSavedNotice] = useState(false);
@@ -28,7 +32,11 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
 
   if (config !== prevConfig) {
     setPrevConfig(config);
-    setMbwayPhone(config.mbwayPhone || '914 098 280');
+    setMbwayPhone(
+      isBarber
+        ? (config.mbwayPhone || defaultMbway)
+        : (config.mbwayPhoneBeauty || defaultMbway)
+    );
     setIbanNumber(config.ibanNumber || '');
     setPaymentHolder(config.paymentHolder || 'Almare — Barbearia & Estética');
   }
@@ -36,7 +44,9 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
   const handleSave = async () => {
     await updateConfig({
       ...config,
-      mbwayPhone: mbwayPhone.trim() || '914 098 280',
+      ...(isBarber
+        ? { mbwayPhone: mbwayPhone.trim() || defaultMbway }
+        : { mbwayPhoneBeauty: mbwayPhone.trim() || defaultMbway }),
       ibanNumber: ibanNumber.trim(),
       paymentHolder: paymentHolder.trim() || 'Almare — Barbearia & Estética',
     });
@@ -64,7 +74,7 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
             💳 PAGAMENTO EXPERIÊNCIAS (MB WAY / IBAN — ATÉ 24H ANTES)
           </Text>
           <Text style={[styles.bannerSub, { color: isBarber ? '#D4D4D8' : '#4B5563' }]}>
-            MB WAY ativo: <Text style={{ fontWeight: '800' }}>{config.mbwayPhone || '914 098 280'}</Text>
+            MB WAY ativo: <Text style={{ fontWeight: '800' }}>{currentBranchMbway}</Text>
             {config.ibanNumber ? ` • IBAN Configurado` : ' • Sem IBAN (só MB WAY)'}
           </Text>
         </View>
@@ -117,7 +127,7 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
               ]}
               value={mbwayPhone}
               onChangeText={setMbwayPhone}
-              placeholder="Ex: 914 098 280"
+              placeholder="Ex: 963 481 900 / 967 753 040"
               placeholderTextColor="#71717A"
             />
           </View>
@@ -190,8 +200,11 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.badge;
   const restaurants = expConfigDraft?.restaurants || [];
 
+  const defaultMbway = isBarber ? '963 481 900' : '967 753 040';
   const { config, updateConfig } = useApp();
-  const [mbwayPhone, setMbwayPhone] = useState(config.mbwayPhone || '914 098 280');
+  const [mbwayPhone, setMbwayPhone] = useState(
+    isBarber ? (config.mbwayPhone || defaultMbway) : (config.mbwayPhoneBeauty || defaultMbway)
+  );
   const [ibanNumber, setIbanNumber] = useState(config.ibanNumber || '');
   const [paymentHolder, setPaymentHolder] = useState(config.paymentHolder || 'Almare — Barbearia & Estética');
   const [paymentSavedMsg, setPaymentSavedMsg] = useState(false);
@@ -199,7 +212,9 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
 
   if (config !== prevConfig) {
     setPrevConfig(config);
-    setMbwayPhone(config.mbwayPhone || '914 098 280');
+    setMbwayPhone(
+      isBarber ? (config.mbwayPhone || defaultMbway) : (config.mbwayPhoneBeauty || defaultMbway)
+    );
     setIbanNumber(config.ibanNumber || '');
     setPaymentHolder(config.paymentHolder || 'Almare — Barbearia & Estética');
   }
@@ -207,7 +222,9 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
   const handleSavePaymentDetails = async () => {
     await updateConfig({
       ...config,
-      mbwayPhone: mbwayPhone.trim() || '914 098 280',
+      ...(isBarber
+        ? { mbwayPhone: mbwayPhone.trim() || defaultMbway }
+        : { mbwayPhoneBeauty: mbwayPhone.trim() || defaultMbway }),
       ibanNumber: ibanNumber.trim(),
       paymentHolder: paymentHolder.trim() || 'Almare — Barbearia & Estética',
     });
@@ -371,7 +388,7 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
                 ]}
                 value={mbwayPhone}
                 onChangeText={setMbwayPhone}
-                placeholder="Ex: 914 098 280"
+                placeholder="Ex: 963 481 900 / 967 753 040"
                 placeholderTextColor="#71717A"
               />
             </View>

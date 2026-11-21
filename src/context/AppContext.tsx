@@ -78,7 +78,10 @@ interface AppContextType {
   ) => Promise<Appointment>;
 
   updateAppointmentStatus: (id: string, status: Appointment['status']) => Promise<void>;
-  updateAppointmentPaymentStatus: (id: string, paymentStatus: 'pending' | 'paid') => Promise<void>;
+  updateAppointmentPaymentStatus: (
+    id: string,
+    paymentStatus: 'pending' | 'client_reported_paid' | 'paid'
+  ) => Promise<void>;
   updateAppointmentReminder: (id: string, reminderEnabled: boolean) => Promise<void>;
   addStaffNoteForClient: (note: Omit<ClientHistoryNote, 'id' | 'createdAt'>) => Promise<void>;
   
@@ -192,10 +195,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const currentStaff = await loadStaff();
       const currentConf = await loadBusinessConfig();
 
-      unsubApps = subscribeToCloudAppointments((items, newlyAdded) => {
+      unsubApps = subscribeToCloudAppointments((items, newlyAdded, paymentReported) => {
         if (!active) return;
         setAppointments(items);
 
+        // 1. Notificação prioritária ao Gestor quando o cliente indica que pagou a Experiência
+        if (paymentReported && paymentReported.length > 0 && roleRef.current !== 'client') {
+          const mainReported = paymentReported.find(a => !a.isExperiencePartnerSlot) || paymentReported[0];
+          if (mainReported) {
+            const branchLabel = mainReported.branch === 'barber' ? 'Barber' : 'Beauty';
+            setActiveNotification({
+              title: `💳 Confirmação de Marcação & Pagamento (${branchLabel})`,
+              message: `${mainReported.clientName} indicou o pagamento da Experiência (${mainReported.servicePrice.toFixed(2)} €) para ${mainReported.date} às ${mainReported.timeSlot}. Valide o pagamento na agenda!`,
+              branch: mainReported.branch,
+            });
+            return;
+          }
+        }
+
+        // 2. Notificação de nova marcação recebida em tempo real
         if (newlyAdded && newlyAdded.length > 0) {
           const remoteNew = newlyAdded.filter(
             a => !locallyCreatedIdsRef.current.has(a.id) && !a.isExperiencePartnerSlot
@@ -203,9 +221,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const latest = remoteNew[0] || (roleRef.current !== 'client' ? newlyAdded[0] : undefined);
           if (latest) {
             const branchLabel = latest.branch === 'barber' ? 'Barber' : 'Beauty';
+            const isExpPending = Boolean(
+              latest.experienceSelection && latest.experiencePaymentStatus === 'pending'
+            );
             setActiveNotification({
-              title: `🔔 Nova Marcação Recebida (${branchLabel})`,
-              message: `${latest.clientName} agendou ${latest.serviceName} com ${latest.staffName} para ${latest.date} às ${latest.timeSlot}.`,
+              title: isExpPending
+                ? `⏳ Pré-Reserva Experiência Pendente (${branchLabel})`
+                : `🔔 Nova Marcação Recebida (${branchLabel})`,
+              message: isExpPending
+                ? `${latest.clientName} pré-reservou ${latest.serviceName} para ${latest.date} às ${latest.timeSlot} (aguarda indicação de pagamento NIB/IBAN ou Referência).`
+                : `${latest.clientName} agendou ${latest.serviceName} com ${latest.staffName} para ${latest.date} às ${latest.timeSlot}.`,
               branch: latest.branch,
             });
           }
@@ -413,13 +438,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateAppointmentPaymentStatus = async (id: string, paymentStatus: 'pending' | 'paid') => {
+  const updateAppointmentPaymentStatus = async (
+    id: string,
+    paymentStatus: 'pending' | 'client_reported_paid' | 'paid'
+  ) => {
     const targetItem = appointments.find(a => a.id === id);
     const linkedId = targetItem?.linkedAppointmentId;
+    const reportedAt =
+      paymentStatus === 'client_reported_paid' ? new Date().toISOString() : undefined;
 
     const updated = appointments.map(app => {
       if (app.id === id || (linkedId && app.id === linkedId)) {
-        return { ...app, experiencePaymentStatus: paymentStatus };
+        return {
+          ...app,
+          experiencePaymentStatus: paymentStatus,
+          ...(reportedAt ? { paymentReportedAt: reportedAt } : {}),
+        };
       }
       return app;
     });

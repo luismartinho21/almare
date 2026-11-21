@@ -34,29 +34,40 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
   appointment,
   onClose,
 }) => {
-  const { config, updateAppointmentReminder } = useApp();
+  const { config, appointments, updateAppointmentReminder, updateAppointmentPaymentStatus } = useApp();
   const [reminderActive, setReminderActive] = useState<boolean>(true);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [showCalendarMenu, setShowCalendarMenu] = useState<boolean>(false);
-  const [copiedPaymentField, setCopiedPaymentField] = useState<'mbway' | 'iban' | null>(null);
+  const [copiedPaymentField, setCopiedPaymentField] = useState<'iban' | 'nib' | 'entity' | 'ref' | null>(null);
+  const [markingPaidLoading, setMarkingPaidLoading] = useState<boolean>(false);
 
   if (!appointment) return null;
 
-  const isBarber = appointment.branch === 'barber';
+  // Sincroniza estado de pagamento em tempo real da marcação
+  const liveAppointment = appointments.find(a => a.id === appointment.id) || appointment;
+  const isExperience = Boolean(liveAppointment.experienceSelection);
+  const paymentStatus = liveAppointment.experiencePaymentStatus || (isExperience ? 'pending' : undefined);
+  const isClientMarkedPaid = paymentStatus === 'client_reported_paid' || paymentStatus === 'paid';
+
+  const isBarber = liveAppointment.branch === 'barber';
   const shopName = isBarber ? config.barberShopName : config.beautyShopName;
   const shopAddress = isBarber ? config.barberAddress : config.beautyAddress;
   const shopPhone = isBarber ? config.barberPhone : config.beautyPhone;
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.badge;
 
-  const mbwayNumber = (config.mbwayPhone || shopPhone || '914 098 280').replace(/^\+351\s*/, '').trim();
   const ibanNumber = (config.ibanNumber || '').trim();
+  const nibNumber = (config.nibNumber || '').trim();
+  const multibancoEntity = (config.multibancoEntity || '').trim();
+  const multibancoReference = (config.multibancoReference || '').trim();
   const paymentHolder = (config.paymentHolder || 'Almare — Barbearia & Estética').trim();
+  const hasBankTransfer = Boolean(ibanNumber || nibNumber);
+  const hasMultibanco = Boolean(multibancoEntity && multibancoReference);
 
-  const twoHoursBeforeObj = getTwoHoursBeforeDateTime(appointment.date, appointment.timeSlot);
+  const twoHoursBeforeObj = getTwoHoursBeforeDateTime(liveAppointment.date, liveAppointment.timeSlot);
   const twoHoursBeforeTime = formatTimeHHMM(twoHoursBeforeObj);
-  const appointmentDatePT = formatDatePT(appointment.date);
+  const appointmentDatePT = formatDatePT(liveAppointment.date);
 
-  const handleCopyText = async (value: string, field: 'mbway' | 'iban') => {
+  const handleCopyText = async (value: string, field: 'iban' | 'nib' | 'entity' | 'ref') => {
     try {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(value.replace(/\s+/g, ''));
@@ -69,11 +80,20 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
     }
   };
 
+  const handleClientMarkAsPaid = async () => {
+    setMarkingPaidLoading(true);
+    try {
+      await updateAppointmentPaymentStatus(liveAppointment.id, 'client_reported_paid');
+    } finally {
+      setMarkingPaidLoading(false);
+    }
+  };
+
   const handleSendExperienceProofWhatsApp = () => {
-    const restName = appointment.experienceSelection?.restaurantName || 'Restaurante Parceiro';
-    const menuName = appointment.experienceSelection?.menuName || 'Menu Selecionado';
+    const restName = liveAppointment.experienceSelection?.restaurantName || 'Restaurante Parceiro';
+    const menuName = liveAppointment.experienceSelection?.menuName || 'Menu Selecionado';
     const msg = encodeURIComponent(
-      `Olá ${shopName}! ✨ Fiz a reserva da ${appointment.serviceName} para o dia ${appointmentDatePT} às ${appointment.timeSlot} em nome de ${appointment.clientName} (Restaurante: ${restName} • ${menuName}).\n\nEnvio por aqui a confirmação / comprovativo MB WAY ou Transferência (${appointment.servicePrice.toFixed(2)} €) para validação do voucher de jantar.`
+      `Olá ${shopName}! ✨ Fiz a reserva da ${liveAppointment.serviceName} para o dia ${appointmentDatePT} às ${liveAppointment.timeSlot} em nome de ${liveAppointment.clientName} (Restaurante: ${restName} • ${menuName}).\n\nEnvio por aqui o comprovativo de pagamento por NIB/IBAN ou Entidade/Referência (${liveAppointment.servicePrice.toFixed(2)} €) para validação final.`
     );
     const cleanPhone = formatWhatsAppPhone(shopPhone);
     Linking.openURL(`https://wa.me/${cleanPhone}?text=${msg}`);
@@ -132,8 +152,15 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
             contentContainerStyle={styles.scrollInner}
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.iconCircle}>
-              <Text style={styles.checkIcon}>✓</Text>
+            <View
+              style={[
+                styles.iconCircle,
+                isExperience && !isClientMarkedPaid && { backgroundColor: '#F59E0B' },
+              ]}
+            >
+              <Text style={styles.checkIcon}>
+                {isExperience && !isClientMarkedPaid ? '⏳' : '✓'}
+              </Text>
             </View>
 
             <View
@@ -141,26 +168,49 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                 paddingHorizontal: 12,
                 paddingVertical: 4,
                 borderRadius: 20,
-                backgroundColor: isBarber ? '#2B2515' : '#FEF3C7',
+                backgroundColor:
+                  isExperience && !isClientMarkedPaid
+                    ? (isBarber ? '#2B2112' : '#FEF3C7')
+                    : (isBarber ? '#2B2515' : '#FEF3C7'),
                 borderWidth: 1,
-                borderColor: accentColor,
+                borderColor: isExperience && !isClientMarkedPaid ? '#F59E0B' : accentColor,
                 marginBottom: 8,
               }}
             >
-              <Text style={{ fontSize: 11, fontWeight: '900', color: accentColor, letterSpacing: 0.5 }}>
-                🎉 PARABÉNS! MARCAÇÃO EFETUADA
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '900',
+                  color: isExperience && !isClientMarkedPaid ? '#F59E0B' : accentColor,
+                  letterSpacing: 0.5,
+                }}
+              >
+                {isExperience
+                  ? isClientMarkedPaid
+                    ? '✅ PAGAMENTO INDICADO • ENVIADO AO GESTOR'
+                    : '⏳ PRÉ-RESERVA PENDENTE DE PAGAMENTO'
+                  : '🎉 PARABÉNS! MARCAÇÃO EFETUADA'}
               </Text>
             </View>
 
             <Text style={[styles.title, isBarber ? styles.titleBarber : styles.titleBeauty]}>
-              Marcação Efetuada com Sucesso!
+              {isExperience
+                ? isClientMarkedPaid
+                  ? 'Confirmação Enviada ao Gestor!'
+                  : 'Marcação Pendente de Pagamento'
+                : 'Marcação Efetuada com Sucesso!'}
             </Text>
             <Text style={{ fontSize: 13, fontWeight: '800', color: accentColor, textAlign: 'center', marginBottom: 6 }}>
-              ✨ Parabéns {appointment.clientName}, aguardamos a sua visita!
+              {isExperience
+                ? isClientMarkedPaid
+                  ? `✨ Obrigado ${liveAppointment.clientName}! O gestor já recebeu a confirmação da marcação e do pagamento.`
+                  : `✨ ${liveAppointment.clientName}, falta apenas efetuar e indicar o pagamento abaixo.`
+                : `✨ Parabéns ${liveAppointment.clientName}, aguardamos a sua visita!`}
             </Text>
             <Text style={[styles.subTitle, isBarber ? styles.subTitleBarber : styles.subTitleBeauty]}>
-              O horário de <Text style={[styles.boldText, { color: accentColor }]}>{appointment.timeSlot}</Text> no dia{' '}
-              <Text style={[styles.boldText, { color: accentColor }]}>{appointmentDatePT}</Text> ficou reservado.
+              O horário de <Text style={[styles.boldText, { color: accentColor }]}>{liveAppointment.timeSlot}</Text> no dia{' '}
+              <Text style={[styles.boldText, { color: accentColor }]}>{appointmentDatePT}</Text>{' '}
+              {isExperience && !isClientMarkedPaid ? 'está pré-reservado e pendente de pagamento.' : 'ficou reservado.'}
             </Text>
 
             {/* Appointment Ticket */}
@@ -224,87 +274,74 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
               </View>
             </View>
 
-            {/* CONCIERGE VIP PAYMENT CARD FOR EXPERIENCES (UP TO 24H BEFORE) */}
-            {appointment.experienceSelection && (
+            {/* CONCIERGE VIP PAYMENT CARD FOR EXPERIENCES (NIB/IBAN OU ENTIDADE & REFERÊNCIA) */}
+            {liveAppointment.experienceSelection && (
               <View
                 style={[
                   styles.reminderCard,
                   {
-                    backgroundColor: isBarber ? '#221E14' : '#FFF9EB',
-                    borderColor: accentColor,
+                    backgroundColor: isClientMarkedPaid
+                      ? (isBarber ? '#12241B' : '#ECFDF5')
+                      : (isBarber ? '#221E14' : '#FFF9EB'),
+                    borderColor: isClientMarkedPaid ? '#10B981' : accentColor,
                     borderWidth: 1.5,
                   },
                 ]}
               >
-                <Text style={[styles.reminderCardTitle, { color: accentColor }]}>
-                  ✨ VALIDAÇÃO DO VOUCHER DE JANTAR (ATÉ 24H ANTES)
-                </Text>
                 <Text
                   style={[
-                    styles.reminderCardSub,
-                    isBarber ? styles.reminderCardSubBarber : styles.reminderCardSubBeauty,
-                    { lineHeight: 16, marginTop: 4 },
+                    styles.reminderCardTitle,
+                    { color: isClientMarkedPaid ? '#10B981' : accentColor },
                   ]}
                 >
-                  A vossa vaga para os 2 já está pré-reservada! Para garantirmos a mesa privada e emissão do voucher no restaurante{' '}
-                  <Text style={{ fontWeight: '800', color: accentColor }}>
-                    {appointment.experienceSelection.restaurantName}
-                  </Text>
-                  , valide o valor de{' '}
-                  <Text style={{ fontWeight: '900', color: accentColor }}>
-                    {appointment.servicePrice.toFixed(2)} €
-                  </Text>{' '}
-                  agora ou até 24h antes:
+                  {isClientMarkedPaid
+                    ? '✅ PAGAMENTO INDICADO PELO CLIENTE'
+                    : '💳 PAGAMENTO POR NIB/IBAN OU ENTIDADE E REFERÊNCIA (ATÉ 24H ANTES)'}
                 </Text>
 
-                {/* MB WAY Row */}
-                <View
+                {isClientMarkedPaid ? (
+                  <Text
+                    style={[
+                      styles.reminderCardSub,
+                      isBarber ? styles.reminderCardSubBarber : styles.reminderCardSubBeauty,
+                      { lineHeight: 16, marginTop: 4 },
+                    ]}
+                  >
+                    O gestor já recebeu a notificação em tempo real da sua marcação e indicação de pagamento para o restaurante{' '}
+                    <Text style={{ fontWeight: '800', color: '#10B981' }}>
+                      {liveAppointment.experienceSelection.restaurantName}
+                    </Text>
+                    . Se desejar, pode também enviar o comprovativo por WhatsApp abaixo.
+                  </Text>
+                ) : (
+                  <Text
+                    style={[
+                      styles.reminderCardSub,
+                      isBarber ? styles.reminderCardSubBarber : styles.reminderCardSubBeauty,
+                      { lineHeight: 16, marginTop: 4 },
+                    ]}
+                  >
+                    A marcação fica <Text style={{ fontWeight: '900', color: '#F59E0B' }}>pendente</Text> até efetuar o pagamento de{' '}
+                    <Text style={{ fontWeight: '900', color: accentColor }}>
+                      {liveAppointment.servicePrice.toFixed(2)} €
+                    </Text>{' '}
+                    e clicar em <Text style={{ fontWeight: '800' }}>&quot;Já Efetuei o Pagamento&quot;</Text> para o gestor receber a confirmação:
+                  </Text>
+                )}
+
+                {/* Titular */}
+                <Text
                   style={{
-                    marginTop: 10,
-                    padding: 10,
-                    borderRadius: 10,
-                    backgroundColor: isBarber ? '#16161C' : '#FFFFFF',
-                    borderWidth: 1,
-                    borderColor: isBarber ? '#353545' : '#E6D5AC',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
+                    fontSize: 10.5,
+                    fontWeight: '700',
+                    color: isBarber ? '#A1A1AA' : '#6B7280',
+                    marginTop: 8,
                   }}
                 >
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: accentColor }}>
-                      📱 MB WAY ({paymentHolder})
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 15,
-                        fontWeight: '900',
-                        color: isBarber ? '#FFFFFF' : '#111827',
-                        marginTop: 2,
-                        letterSpacing: 0.5,
-                      }}
-                    >
-                      {mbwayNumber}
-                    </Text>
-                  </View>
+                  Titular: <Text style={{ color: isBarber ? '#FFF' : '#111827', fontWeight: '800' }}>{paymentHolder}</Text>
+                </Text>
 
-                  <TouchableOpacity
-                    style={{
-                      backgroundColor: copiedPaymentField === 'mbway' ? '#10B981' : accentColor,
-                      paddingHorizontal: 11,
-                      paddingVertical: 7,
-                      borderRadius: 8,
-                    }}
-                    onPress={() => handleCopyText(mbwayNumber, 'mbway')}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: '900', color: '#0D0D11' }}>
-                      {copiedPaymentField === 'mbway' ? '✓ Copiado!' : '📋 Copiar Nº'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* IBAN Row (if configured) */}
+                {/* IBAN Row */}
                 {ibanNumber ? (
                   <View
                     style={{
@@ -321,12 +358,12 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                   >
                     <View style={{ flex: 1, marginRight: 8 }}>
                       <Text style={{ fontSize: 10, fontWeight: '800', color: accentColor }}>
-                        🏦 TRANSFERÊNCIA BANCÁRIA (IBAN)
+                        🏦 IBAN (TRANSFERÊNCIA BANCÁRIA)
                       </Text>
                       <Text
                         style={{
                           fontSize: 12,
-                          fontWeight: '800',
+                          fontWeight: '900',
                           color: isBarber ? '#FFFFFF' : '#111827',
                           marginTop: 2,
                         }}
@@ -338,25 +375,177 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                     <TouchableOpacity
                       style={{
                         backgroundColor: copiedPaymentField === 'iban' ? '#10B981' : accentColor,
-                        paddingHorizontal: 11,
+                        paddingHorizontal: 10,
                         paddingVertical: 7,
                         borderRadius: 8,
                       }}
                       onPress={() => handleCopyText(ibanNumber, 'iban')}
                       activeOpacity={0.8}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '900', color: '#0D0D11' }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0D0D11' }}>
                         {copiedPaymentField === 'iban' ? '✓ Copiado!' : '📋 Copiar IBAN'}
                       </Text>
                     </TouchableOpacity>
                   </View>
                 ) : null}
 
+                {/* NIB Row */}
+                {nibNumber ? (
+                  <View
+                    style={{
+                      marginTop: 8,
+                      padding: 10,
+                      borderRadius: 10,
+                      backgroundColor: isBarber ? '#16161C' : '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: isBarber ? '#353545' : '#E6D5AC',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: accentColor }}>
+                        🔢 NIB
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '900',
+                          color: isBarber ? '#FFFFFF' : '#111827',
+                          marginTop: 2,
+                        }}
+                      >
+                        {nibNumber}
+                      </Text>
+                    </View>
+
+                    <TouchableOpacity
+                      style={{
+                        backgroundColor: copiedPaymentField === 'nib' ? '#10B981' : accentColor,
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        borderRadius: 8,
+                      }}
+                      onPress={() => handleCopyText(nibNumber, 'nib')}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0D0D11' }}>
+                        {copiedPaymentField === 'nib' ? '✓ Copiado!' : '📋 Copiar NIB'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+
+                {/* Entidade & Referência Multibanco */}
+                {hasMultibanco ? (
+                  <View
+                    style={{
+                      marginTop: 8,
+                      padding: 10,
+                      borderRadius: 10,
+                      backgroundColor: isBarber ? '#16161C' : '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: isBarber ? '#353545' : '#E6D5AC',
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: accentColor, marginBottom: 6 }}>
+                      🏧 MULTIBANCO (ENTIDADE E REFERÊNCIA)
+                    </Text>
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                      <View>
+                        <Text style={{ fontSize: 10, color: isBarber ? '#A1A1AA' : '#6B7280' }}>Entidade</Text>
+                        <Text style={{ fontSize: 14, fontWeight: '900', color: isBarber ? '#FFF' : '#111827' }}>
+                          {multibancoEntity}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: copiedPaymentField === 'entity' ? '#10B981' : accentColor,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 7,
+                        }}
+                        onPress={() => handleCopyText(multibancoEntity, 'entity')}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '900', color: '#0D0D11' }}>
+                          {copiedPaymentField === 'entity' ? '✓ Copiado!' : '📋 Copiar Entidade'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <View>
+                        <Text style={{ fontSize: 10, color: isBarber ? '#A1A1AA' : '#6B7280' }}>Referência</Text>
+                        <Text style={{ fontSize: 14, fontWeight: '900', color: isBarber ? '#FFF' : '#111827' }}>
+                          {multibancoReference}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: copiedPaymentField === 'ref' ? '#10B981' : accentColor,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 7,
+                        }}
+                        onPress={() => handleCopyText(multibancoReference, 'ref')}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '900', color: '#0D0D11' }}>
+                          {copiedPaymentField === 'ref' ? '✓ Copiado!' : '📋 Copiar Referência'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : null}
+
+                {!hasBankTransfer && !hasMultibanco ? (
+                  <View
+                    style={{
+                      marginTop: 8,
+                      padding: 10,
+                      borderRadius: 10,
+                      backgroundColor: isBarber ? '#16161C' : '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: isBarber ? '#353545' : '#E6D5AC',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, color: isBarber ? '#D4D4D8' : '#374151', lineHeight: 16 }}>
+                      Solicite o NIB/IBAN ou Entidade &amp; Referência diretamente no botão WhatsApp abaixo e depois clique em <Text style={{ fontWeight: '800' }}>&quot;Já Efetuei o Pagamento&quot;</Text>.
+                    </Text>
+                  </View>
+                ) : null}
+
+                {/* Botão Principal do Cliente: Indicar como Pago */}
+                {!isClientMarkedPaid && (
+                  <TouchableOpacity
+                    style={{
+                      marginTop: 12,
+                      backgroundColor: '#10B981',
+                      paddingVertical: 12,
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                    }}
+                    onPress={handleClientMarkAsPaid}
+                    disabled={markingPaidLoading}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' }}>
+                      {markingPaidLoading
+                        ? 'A enviar confirmação ao gestor...'
+                        : '✅ Já Efetuei o Pagamento (Confirmar ao Gestor)'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
                 <TouchableOpacity
                   style={{
-                    marginTop: 10,
+                    marginTop: 8,
                     backgroundColor: '#25D366',
-                    paddingVertical: 10,
+                    paddingVertical: 9,
                     paddingHorizontal: 12,
                     borderRadius: 10,
                     alignItems: 'center',
@@ -364,8 +553,8 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                   onPress={handleSendExperienceProofWhatsApp}
                   activeOpacity={0.85}
                 >
-                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900' }}>
-                    💬 Enviar Comprovativo / Confirmar por WhatsApp
+                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
+                    💬 Enviar Comprovativo por WhatsApp
                   </Text>
                 </TouchableOpacity>
               </View>

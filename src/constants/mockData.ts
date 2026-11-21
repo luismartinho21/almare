@@ -85,18 +85,22 @@ export const INITIAL_ROLE_PINS: RolePinsConfig = {
 export const INITIAL_BUSINESS_CONFIG: BusinessConfig = {
   barberShopName: 'Almare Barber',
   barberAddress: 'Rua do Couto Paredes 19, 4900-674 Viana do Castelo',
-  barberPhone: '+351 914 098 280',
+  barberPhone: '+351 963 481 900',
   barberOpenDays: 'Terça a Sábado: 09:30 - 12:30 e 14:00 - 19:00',
 
   beautyShopName: 'Almare Beauty',
   beautyAddress: 'Rua do Couto Paredes 19, 4900-674 Viana do Castelo',
-  beautyPhone: '+351 914 098 280',
+  beautyPhone: '+351 967 753 040',
   beautyOpenDays: 'Terça a Sábado: 09:30 - 12:30 e 14:00 - 19:00',
 
   slotIntervalMinutes: 30,
   pins: INITIAL_ROLE_PINS,
-  mbwayPhone: '914 098 280',
+  mbwayPhone: '963 481 900',
+  mbwayPhoneBeauty: '967 753 040',
   ibanNumber: '',
+  nibNumber: '',
+  multibancoEntity: '',
+  multibancoReference: '',
   paymentHolder: 'Almare — Barbearia & Estética',
 };
 

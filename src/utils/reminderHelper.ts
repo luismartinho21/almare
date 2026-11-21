@@ -377,7 +377,8 @@ export function getGestorExperiencePaymentWhatsAppUrl(
   const restName = appointment.experienceSelection?.restaurantName || 'restaurante parceiro';
   const menuName = appointment.experienceSelection?.menuName || 'menu selecionado';
   const datePT = formatDatePT(appointment.date);
-  const mbway = (mbwayPhone || '914 098 280').trim();
+  const defaultPhone = appointment.branch === 'barber' ? '963 481 900' : '967 753 040';
+  const mbway = (mbwayPhone || defaultPhone).trim();
   const ibanText = ibanNumber && ibanNumber.trim() ? ` ou Transferência Bancária (IBAN: ${ibanNumber.trim()})` : '';
   const priceVal = appointment.servicePrice > 0 ? `${appointment.servicePrice.toFixed(2)} €` : '190.00 €';
 
