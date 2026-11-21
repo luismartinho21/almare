@@ -14,7 +14,7 @@ import {
   Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { StaffMember, Service, ServiceExperienceConfig, ServiceScheduleConfig } from '../types';
+import { StaffMember, Service, ServiceExperienceConfig, ServiceScheduleConfig, ServiceZoneConfig } from '../types';
 import { Theme } from '../constants/theme';
 import {
   getGestorNotifyClientWhatsAppUrl,
@@ -29,7 +29,8 @@ import {
 } from '../components/ExperienceConfigSection';
 import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
-import { getTodayDateString, getOffsetDateString } from '../utils/scheduleHelper';
+import { ZoneConfigSection } from '../components/ZoneConfigSection';
+import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
 type GestorTab = 'management' | 'services' | 'staff' | 'clients';
 type ManagementSubTab = 'appointments' | 'finance';
@@ -85,8 +86,10 @@ export const GestorBarberView: React.FC = () => {
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [isExperience, setIsExperience] = useState<boolean>(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
+  const [zoneConfigDraft, setZoneConfigDraft] = useState<ServiceZoneConfig | undefined>(undefined);
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
   const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
+  const [allowedStaffIdsDraft, setAllowedStaffIdsDraft] = useState<string[] | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState<boolean>(false);
   const [expPersonalized, setExpPersonalized] = useState<boolean>(false);
   const [showInlineNewExtra, setShowInlineNewExtra] = useState(false);
@@ -120,6 +123,8 @@ export const GestorBarberView: React.FC = () => {
   const [staffAvatar, setStaffAvatar] = useState(DEFAULT_BARBER_AVATAR);
   const [staffName, setStaffName] = useState('');
   const [staffRole, setStaffRole] = useState('Barbeiro Especialista');
+  const [staffSpecialties, setStaffSpecialties] = useState<string[]>([]);
+  const [customSpecialtyInput, setCustomSpecialtyInput] = useState('');
   const [staffPhone, setStaffPhone] = useState('+351 910 000 000');
   const [staffStatus, setStaffStatus] = useState<'active' | 'inactive'>('active');
   const [staffAbsenceNote, setStaffAbsenceNote] = useState('');
@@ -225,6 +230,8 @@ export const GestorBarberView: React.FC = () => {
     setStaffAvatar(DEFAULT_BARBER_AVATAR);
     setStaffName('');
     setStaffRole('Barbeiro Especialista');
+    setStaffSpecialties(['Cortes', 'Barbas']);
+    setCustomSpecialtyInput('');
     setStaffStatus('active');
     setStaffAbsenceNote('');
     setStaffUnavailableDates([]);
@@ -246,6 +253,8 @@ export const GestorBarberView: React.FC = () => {
     setStaffAvatar(member.avatar || DEFAULT_BARBER_AVATAR);
     setStaffName(member.name);
     setStaffRole(member.roleTitle);
+    setStaffSpecialties(Array.isArray(member.specialties) ? [...member.specialties] : []);
+    setCustomSpecialtyInput('');
     setStaffStatus(member.status === 'inactive' ? 'inactive' : 'active');
     setStaffAbsenceNote(member.absenceNote || '');
 
@@ -337,6 +346,7 @@ export const GestorBarberView: React.FC = () => {
         avatar: staffAvatar.trim() || DEFAULT_BARBER_AVATAR,
         name: staffName.trim(),
         roleTitle: staffRole.trim() || 'Barbeiro Especialista',
+        specialties: staffSpecialties.length > 0 ? staffSpecialties : ['Cortes', 'Barbas'],
         phone: '',
         status: staffStatus,
         absenceNote: staffAbsenceNote.trim(),
@@ -359,7 +369,7 @@ export const GestorBarberView: React.FC = () => {
         avatar: staffAvatar.trim() || DEFAULT_BARBER_AVATAR,
         phone: '',
         rating: 5.0,
-        specialties: ['Corte Clássico', 'Barba Terapia', 'Degradê'],
+        specialties: staffSpecialties.length > 0 ? staffSpecialties : ['Cortes', 'Barbas'],
         status: staffStatus,
         absenceNote: staffAbsenceNote.trim(),
         unavailableDates: staffUnavailableDates,
@@ -502,8 +512,10 @@ export const GestorBarberView: React.FC = () => {
     setSelectedExtraIds([]);
     setIsExperience(false);
     setExpConfigDraft(undefined);
+    setZoneConfigDraft(undefined);
     setScheduleConfigDraft(undefined);
     setDefaultStaffIdDraft(undefined);
+    setAllowedStaffIdsDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -527,12 +539,18 @@ export const GestorBarberView: React.FC = () => {
         ? JSON.parse(JSON.stringify(service.experienceConfig))
         : undefined
     );
+    setZoneConfigDraft(
+      service.zoneConfig
+        ? JSON.parse(JSON.stringify(service.zoneConfig))
+        : undefined
+    );
     setScheduleConfigDraft(
       service.scheduleConfig
         ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
     setDefaultStaffIdDraft(service.defaultStaffId || undefined);
+    setAllowedStaffIdsDraft(service.allowedStaffIds ? [...service.allowedStaffIds] : undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -581,6 +599,7 @@ export const GestorBarberView: React.FC = () => {
     const durNum = parseInt(newServDur, 10) || 15;
 
     const experienceConfig = isExperience ? expConfigDraft : undefined;
+    const zoneConfig = zoneConfigDraft?.enabled && zoneConfigDraft.zones.length > 0 ? zoneConfigDraft : undefined;
     const scheduleConfig = scheduleConfigDraft?.enabled ? scheduleConfigDraft : undefined;
 
     if (editingService) {
@@ -594,8 +613,10 @@ export const GestorBarberView: React.FC = () => {
         durationMinutes: durNum,
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        zoneConfig,
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
+        allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
       });
     } else {
       await addService({
@@ -609,8 +630,10 @@ export const GestorBarberView: React.FC = () => {
         iconName: '',
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        zoneConfig,
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
+        allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
       });
     }
 
@@ -971,7 +994,7 @@ export const GestorBarberView: React.FC = () => {
                       {app.servicePrice.toFixed(2)} € • {app.serviceDuration} min • Data: {app.date}
                     </Text>
                     {app.experienceSelection ? (
-                      <View style={{ marginTop: 6, padding: 9, borderRadius: 8, backgroundColor: '#22222B', borderWidth: 1, borderColor: '#D4AF37' }}>
+                      <View style={{ marginTop: 6, padding: 9, borderRadius: 8, backgroundColor: '#22222B', borderWidth: 1, borderColor: app.experiencePaymentStatus === 'client_reported_paid' ? '#38BDF8' : '#D4AF37' }}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                           <Text style={{ fontSize: 11, fontWeight: '800', color: '#D4AF37', flex: 1 }}>
                             🍽️ EXPERIÊNCIA: {app.experienceSelection.restaurantName}
@@ -984,10 +1007,16 @@ export const GestorBarberView: React.FC = () => {
                               backgroundColor:
                                 app.experiencePaymentStatus === 'paid'
                                   ? 'rgba(16, 185, 129, 0.2)'
+                                  : app.experiencePaymentStatus === 'client_reported_paid'
+                                  ? 'rgba(56, 189, 248, 0.22)'
                                   : 'rgba(245, 158, 11, 0.2)',
                               borderWidth: 1,
                               borderColor:
-                                app.experiencePaymentStatus === 'paid' ? '#10B981' : '#F59E0B',
+                                app.experiencePaymentStatus === 'paid'
+                                  ? '#10B981'
+                                  : app.experiencePaymentStatus === 'client_reported_paid'
+                                  ? '#38BDF8'
+                                  : '#F59E0B',
                             }}
                           >
                             <Text
@@ -995,12 +1024,18 @@ export const GestorBarberView: React.FC = () => {
                                 fontSize: 9.5,
                                 fontWeight: '900',
                                 color:
-                                  app.experiencePaymentStatus === 'paid' ? '#10B981' : '#F59E0B',
+                                  app.experiencePaymentStatus === 'paid'
+                                    ? '#10B981'
+                                    : app.experiencePaymentStatus === 'client_reported_paid'
+                                    ? '#38BDF8'
+                                    : '#F59E0B',
                               }}
                             >
                               {app.experiencePaymentStatus === 'paid'
-                                ? '✅ EXPERIÊNCIA PAGA'
-                                : '⏳ AGUARDA MB WAY (24H)'}
+                                ? '✅ PAGAMENTO VALIDADO'
+                                : app.experiencePaymentStatus === 'client_reported_paid'
+                                ? '📩 CLIENTE INDICOU PAGO — VALIDAR'
+                                : '⏳ PENDENTE DE PAGAMENTO'}
                             </Text>
                           </View>
                         </View>
@@ -1008,7 +1043,7 @@ export const GestorBarberView: React.FC = () => {
                           Menu Selecionado: {app.experienceSelection.menuName}
                         </Text>
 
-                        {/* Botões de controlo rápido do pagamento 24h antes */}
+                        {/* Botões de controlo rápido do pagamento NIB/IBAN ou Entidade/Referência */}
                         <View style={{ flexDirection: 'row', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                           <TouchableOpacity
                             style={{
@@ -1038,7 +1073,7 @@ export const GestorBarberView: React.FC = () => {
                             >
                               {app.experiencePaymentStatus === 'paid'
                                 ? '↺ Reverter para Pendente'
-                                : '✅ Marcar Pago (MB WAY)'}
+                                : '✅ Validar Pagamento'}
                             </Text>
                           </TouchableOpacity>
 
@@ -1051,17 +1086,19 @@ export const GestorBarberView: React.FC = () => {
                                 backgroundColor: '#D4AF37',
                               }}
                               onPress={() => {
-                                const url = getGestorExperiencePaymentWhatsAppUrl(
-                                  app,
-                                  config.mbwayPhone || config.barberPhone,
-                                  config.ibanNumber
-                                );
+                                const url = getGestorExperiencePaymentWhatsAppUrl(app, {
+                                  ibanNumber: config.ibanNumber,
+                                  nibNumber: config.nibNumber,
+                                  multibancoEntity: config.multibancoEntity,
+                                  multibancoReference: config.multibancoReference,
+                                  paymentHolder: config.paymentHolder,
+                                });
                                 Linking.openURL(url);
                               }}
                               activeOpacity={0.8}
                             >
                               <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0D0D11' }}>
-                                📲 Lembrete VIP 24h (WhatsApp)
+                                📲 Enviar Dados Pagamento (WhatsApp)
                               </Text>
                             </TouchableOpacity>
                           )}
@@ -1336,31 +1373,53 @@ export const GestorBarberView: React.FC = () => {
                     </View>
                   )}
 
-                  <View style={styles.scheduleValuesBox}>
-                    <View style={styles.scheduleValueCol}>
-                      <Text style={styles.scheduleValueLabel}>Dias Ativos</Text>
-                      <Text style={styles.scheduleValueText}>{member.workDays || 'Terça a Sábado'}</Text>
-                    </View>
+                  {(() => {
+                    const shiftType = getStaffShiftType(member);
+                    const lunchStart = member.workingHours?.lunchStart || '12:30';
+                    const lunchEnd = member.workingHours?.lunchEnd || '14:00';
+                    const showLunchPause = shiftType === 'all_day' && lunchStart !== lunchEnd;
 
-                    <View style={styles.scheduleValueCol}>
-                      <Text style={styles.scheduleValueLabel}>Manhã</Text>
-                      <Text style={styles.scheduleValueText}>
-                        {member.workingHours?.start || '09:30'} - {member.workingHours?.lunchStart || '12:30'}
-                      </Text>
-                    </View>
+                    return (
+                      <>
+                        <View style={styles.scheduleValuesBox}>
+                          <View style={styles.scheduleValueCol}>
+                            <Text style={styles.scheduleValueLabel}>Dias Ativos</Text>
+                            <Text style={styles.scheduleValueText}>{member.workDays || 'Terça a Sábado'}</Text>
+                          </View>
 
-                    <View style={styles.scheduleValueCol}>
-                      <Text style={styles.scheduleValueLabel}>Tarde</Text>
-                      <Text style={styles.scheduleValueText}>
-                        {member.workingHours?.lunchEnd || '14:00'} - {member.workingHours?.end || '19:00'}
-                      </Text>
-                    </View>
-                  </View>
+                          {shiftType !== 'afternoon_only' && (
+                            <View style={styles.scheduleValueCol}>
+                              <Text style={styles.scheduleValueLabel}>
+                                {shiftType === 'morning_only' ? 'Só Manhã' : 'Manhã'}
+                              </Text>
+                              <Text style={styles.scheduleValueText}>
+                                {member.workingHours?.start || '09:30'} -{' '}
+                                {shiftType === 'morning_only' ? (member.workingHours?.end || '12:30') : lunchStart}
+                              </Text>
+                            </View>
+                          )}
 
-                  <Text style={styles.schedulePauseHint}>
-                    Pausa de almoço: {member.workingHours?.lunchStart || '12:30'} às{' '}
-                    {member.workingHours?.lunchEnd || '14:00'}
-                  </Text>
+                          {shiftType !== 'morning_only' && (
+                            <View style={styles.scheduleValueCol}>
+                              <Text style={styles.scheduleValueLabel}>
+                                {shiftType === 'afternoon_only' ? 'Só Tarde' : 'Tarde'}
+                              </Text>
+                              <Text style={styles.scheduleValueText}>
+                                {shiftType === 'afternoon_only' ? (member.workingHours?.start || '14:00') : lunchEnd} -{' '}
+                                {member.workingHours?.end || '19:00'}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        {showLunchPause && (
+                          <Text style={styles.schedulePauseHint}>
+                            Pausa de almoço: {lunchStart} às {lunchEnd}
+                          </Text>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   <View style={styles.staffActionRow}>
                     <TouchableOpacity
@@ -1453,6 +1512,72 @@ export const GestorBarberView: React.FC = () => {
                   placeholder="Ou introduza outro cargo..."
                   placeholderTextColor="#71717A"
                 />
+              </View>
+
+              {/* Especialidades / Áreas que o Colaborador Domina */}
+              <View style={styles.modalField}>
+                <Text style={styles.modalLabel}>Especialidades / Categorias que Realiza</Text>
+                <Text style={styles.modalFieldHint}>
+                  Selecione 1 ou mais especialidades. O cliente só verá este colaborador para os serviços correspondentes.
+                </Text>
+                <View style={styles.categoryPillRow}>
+                  {Array.from(
+                    new Set([
+                      'Cortes',
+                      'Barbas',
+                      'Signature',
+                      'Degradê / Fade',
+                      'Tratamentos Capilares',
+                      ...services
+                        .filter(s => s.branch === 'barber' && s.category.toLowerCase() !== 'extras')
+                        .map(s => s.category),
+                      ...staffSpecialties,
+                    ])
+                  ).map(spec => {
+                    const isSpecActive = staffSpecialties.includes(spec);
+                    return (
+                      <TouchableOpacity
+                        key={spec}
+                        style={[styles.categorySelectPill, isSpecActive && styles.categorySelectPillActive]}
+                        onPress={() => {
+                          setStaffSpecialties(prev =>
+                            prev.includes(spec) ? prev.filter(item => item !== spec) : [...prev, spec]
+                          );
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.categorySelectPillText,
+                            isSpecActive && styles.categorySelectPillTextActive,
+                          ]}
+                        >
+                          {isSpecActive ? '✓ ' : '+ '}{spec}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                  <TextInput
+                    style={[styles.modalInput, { flex: 1 }]}
+                    value={customSpecialtyInput}
+                    onChangeText={setCustomSpecialtyInput}
+                    placeholder="Adicionar outra especialidade..."
+                    placeholderTextColor="#71717A"
+                  />
+                  <TouchableOpacity
+                    style={[styles.applyDateRangeBtn, { flex: 0, paddingHorizontal: 14, justifyContent: 'center' }]}
+                    onPress={() => {
+                      const val = customSpecialtyInput.trim();
+                      if (val && !staffSpecialties.includes(val)) {
+                        setStaffSpecialties(prev => [...prev, val]);
+                      }
+                      setCustomSpecialtyInput('');
+                    }}
+                  >
+                    <Text style={styles.applyDateRangeBtnText}>+ Juntar</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {/* Foto de Perfil / Rosto */}
@@ -1661,29 +1786,31 @@ export const GestorBarberView: React.FC = () => {
                 </View>
               </View>
 
-              <View style={styles.formGrid}>
-                <View style={styles.formCol}>
-                  <Text style={styles.modalLabel}>Início Almoço</Text>
-                  <TextInput
-                    style={styles.modalInput}
-                    value={staffLunchStart}
-                    onChangeText={setStaffLunchStart}
-                    placeholder="12:30"
-                    placeholderTextColor="#71717A"
-                  />
-                </View>
+              {staffLunchStart !== staffLunchEnd && staffStart < '13:00' && staffEnd > '13:30' && (
+                <View style={styles.formGrid}>
+                  <View style={styles.formCol}>
+                    <Text style={styles.modalLabel}>Início Almoço</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value={staffLunchStart}
+                      onChangeText={setStaffLunchStart}
+                      placeholder="12:30"
+                      placeholderTextColor="#71717A"
+                    />
+                  </View>
 
-                <View style={styles.formCol}>
-                  <Text style={styles.modalLabel}>Fim Almoço</Text>
-                  <TextInput
-                    style={styles.modalInput}
-                    value={staffLunchEnd}
-                    onChangeText={setStaffLunchEnd}
-                    placeholder="14:00"
-                    placeholderTextColor="#71717A"
-                  />
+                  <View style={styles.formCol}>
+                    <Text style={styles.modalLabel}>Fim Almoço</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value={staffLunchEnd}
+                      onChangeText={setStaffLunchEnd}
+                      placeholder="14:00"
+                      placeholderTextColor="#71717A"
+                    />
+                  </View>
                 </View>
-              </View>
+              )}
 
               <View style={styles.modalField}>
                 <Text style={styles.modalLabel}>Dias de Trabalho</Text>
@@ -2031,6 +2158,15 @@ export const GestorBarberView: React.FC = () => {
                 </View>
               )}
 
+              {/* Zonas / Mini-Zonas Selecionáveis */}
+              <ZoneConfigSection
+                branch="barber"
+                value={zoneConfigDraft}
+                onChange={setZoneConfigDraft}
+                variant="dark"
+                accentColor={Theme.colors.barber.accent}
+              />
+
               {/* Horários Específicos do Serviço (Semanal / Mensal / Datas Exatas) */}
               <ServiceScheduleEditor
                 value={scheduleConfigDraft}
@@ -2040,6 +2176,8 @@ export const GestorBarberView: React.FC = () => {
                 staffList={barberStaff}
                 defaultStaffId={defaultStaffIdDraft}
                 onChangeDefaultStaffId={setDefaultStaffIdDraft}
+                allowedStaffIds={allowedStaffIdsDraft}
+                onChangeAllowedStaffIds={setAllowedStaffIdsDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}

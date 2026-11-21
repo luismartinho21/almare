@@ -5,6 +5,7 @@ import {
   SalonBranch,
   BookingExperienceSelection,
   ExperienceRestaurant,
+  ServiceZoneOption,
 } from '../types';
 import { Theme } from '../constants/theme';
 import { formatServiceScheduleSummary } from '../utils/scheduleHelper';
@@ -21,6 +22,8 @@ interface ServiceCardProps {
   onOpenExperienceSelector?: (service: Service) => void;
   onSelectExperienceSelection?: (selection: BookingExperienceSelection) => void;
   onClearExperienceSelection?: (serviceId: string) => void;
+  selectedZones?: ServiceZoneOption[];
+  onToggleZone?: (service: Service, zone: ServiceZoneOption) => void;
 }
 
 export const ServiceCard: React.FC<ServiceCardProps> = ({
@@ -35,10 +38,13 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
   onOpenExperienceSelector,
   onSelectExperienceSelection,
   onClearExperienceSelection,
+  selectedZones = [],
+  onToggleZone,
 }) => {
   const isBarber = branch === 'barber';
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.accent;
   const isExperience = !!(service.experienceConfig?.enabled);
+  const hasZones = !!(service.zoneConfig?.enabled && service.zoneConfig.zones.length > 0);
   const [isDropdownOpen, setIsDropdownOpen] = useState(true);
   const [showServiceDetails, setShowServiceDetails] = useState(false);
   const [expandedExtraIds, setExpandedExtraIds] = useState<string[]>([]);
@@ -238,6 +244,16 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
         />
       )}
 
+      {/* ABA INLINE DE ZONAS / MINI-ZONAS (abre logo abaixo quando um serviço de zonas é selecionado) */}
+      {isSelected && hasZones && service.zoneConfig && (
+        <InlineZoneAccordion
+          service={service}
+          branch={branch}
+          selectedZones={selectedZones}
+          onToggleZone={onToggleZone}
+        />
+      )}
+
       {/* MENU DROP-DOWN DE EXTRAS (aparece imediatamente abaixo quando o serviço é selecionado) */}
       {isSelected && availableExtras && availableExtras.length > 0 && onToggleExtra && (
         <View style={styles.extrasContainer}>
@@ -413,6 +429,153 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
               })}
             </View>
           )}
+        </View>
+      )}
+    </View>
+  );
+};
+
+interface InlineZoneAccordionProps {
+  service: Service;
+  branch: SalonBranch;
+  selectedZones: ServiceZoneOption[];
+  onToggleZone?: (service: Service, zone: ServiceZoneOption) => void;
+}
+
+const InlineZoneAccordion: React.FC<InlineZoneAccordionProps> = ({
+  service,
+  branch,
+  selectedZones,
+  onToggleZone,
+}) => {
+  const isBarber = branch === 'barber';
+  const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.accent;
+  const zones = service.zoneConfig?.zones || [];
+  const [isOpen, setIsOpen] = useState(true);
+
+  return (
+    <View style={styles.extrasContainer}>
+      <View style={styles.extrasDivider} />
+
+      <TouchableOpacity
+        style={[
+          styles.dropdownHeader,
+          {
+            backgroundColor: isBarber ? '#1E1E26' : '#FAF6EC',
+            borderColor: selectedZones.length > 0 ? accentColor : '#F59E0B',
+          },
+        ]}
+        onPress={() => setIsOpen(prev => !prev)}
+        activeOpacity={0.75}
+      >
+        <View style={styles.dropdownHeaderLeft}>
+          <Text style={[styles.dropdownChevron, { color: accentColor }]}>
+            {isOpen ? '▼' : '▶'}
+          </Text>
+          <Text style={[styles.dropdownHeaderTitle, { color: isBarber ? '#FFF' : '#1F2937' }]}>
+            📍 {service.zoneConfig?.title || 'Escolha a Zona Pretendida'} ({zones.length})
+          </Text>
+        </View>
+
+        <View style={styles.dropdownHeaderRight}>
+          <View
+            style={[
+              styles.extraBadgeSelected,
+              { backgroundColor: selectedZones.length > 0 ? accentColor : '#F59E0B' },
+            ]}
+          >
+            <Text style={[styles.extraBadgeSelectedText, { color: isBarber ? '#000' : '#111' }]}>
+              {selectedZones.length > 0 ? `✓ ${selectedZones.length}` : 'Obrigatório'}
+            </Text>
+          </View>
+          <Text style={[styles.dropdownHint, { color: accentColor }]}>
+            {isOpen ? 'Recolher ▲' : 'Escolher ▼'}
+          </Text>
+        </View>
+      </TouchableOpacity>
+
+      {isOpen && (
+        <View style={styles.dropdownContent}>
+          <Text style={[styles.dropdownSubtitle, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
+            {service.zoneConfig?.instruction ||
+              (service.zoneConfig?.allowMultiple
+                ? 'Selecione uma ou mais zonas pretendidas:'
+                : 'Selecione 1 zona pretendida abaixo:')}
+          </Text>
+
+          {zones.map(zone => {
+            const isZoneSelected = selectedZones.some(z => z.id === zone.id);
+            return (
+              <TouchableOpacity
+                key={zone.id}
+                style={[
+                  styles.extraRow,
+                  {
+                    backgroundColor: isZoneSelected
+                      ? (isBarber ? '#36342E' : '#FFF3D6')
+                      : (isBarber ? '#202027' : '#FDFCFA'),
+                    borderColor: isZoneSelected ? accentColor : (isBarber ? '#2E2E38' : '#E8E3D5'),
+                  },
+                ]}
+                onPress={() => onToggleZone?.(service, zone)}
+                activeOpacity={0.75}
+              >
+                <View
+                  style={[
+                    styles.extraCheckCircle,
+                    isZoneSelected && {
+                      backgroundColor: accentColor,
+                      borderColor: accentColor,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.extraCheckText,
+                      { color: isZoneSelected ? (isBarber ? '#000' : '#FFF') : '#9CA3AF' },
+                    ]}
+                  >
+                    {isZoneSelected ? '✓' : '+'}
+                  </Text>
+                </View>
+
+                <View style={{ flex: 1, marginHorizontal: 8 }}>
+                  <Text style={[styles.extraName, { color: isBarber ? '#F3F4F6' : '#1F2937' }]}>
+                    {zone.name}
+                  </Text>
+                  {zone.durationSupplement && zone.durationSupplement > 0 ? (
+                    <Text style={[styles.extraDuration, { color: isBarber ? '#71717A' : '#9CA3AF' }]}>
+                      +{zone.durationSupplement} min
+                    </Text>
+                  ) : null}
+                </View>
+
+                {zone.priceSupplement && zone.priceSupplement > 0 ? (
+                  <View
+                    style={[
+                      styles.extraPriceBadge,
+                      {
+                        backgroundColor: isZoneSelected
+                          ? accentColor
+                          : (isBarber ? '#2D2D36' : '#EDE8DC'),
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.extraPriceText,
+                        { color: isZoneSelected ? (isBarber ? '#000' : '#FFF') : accentColor },
+                      ]}
+                    >
+                      +{zone.priceSupplement.toFixed(2)} €
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={{ fontSize: 10, fontWeight: '700', color: '#10B981' }}>Incluído</Text>
+                )}
+              </TouchableOpacity>
+            );
+          })}
         </View>
       )}
     </View>

@@ -504,82 +504,72 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
 
             return (
               <>
-                {/* Section: Manhã (09:30 - 12:30) */}
-                <View style={styles.shiftSection}>
-                  <View style={styles.shiftHeaderRow}>
-                    <Text style={[styles.shiftTitle, { color: isBarber ? '#F3F4F6' : '#111827' }]}>
-                      2. Manhã (09:30 às 12:30)
-                    </Text>
-                    <Text style={[styles.shiftHint, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
-                      {shiftType === 'afternoon_only'
-                        ? 'Sem vagas de manhã'
-                        : isSelectedToday && visibleMorningSlots.length === 0
-                        ? 'Período encerrado'
-                        : `Vagas disponíveis (${durationMinutes} min)`}
-                    </Text>
-                  </View>
+                {/* Section: Manhã (oculta se o colaborador for Só Tarde ou Experiência >= 18h) */}
+                {shiftType !== 'afternoon_only' && !requiresPartnerAvailability && (
+                  <View style={styles.shiftSection}>
+                    <View style={styles.shiftHeaderRow}>
+                      <Text style={[styles.shiftTitle, { color: isBarber ? '#F3F4F6' : '#111827' }]}>
+                        Manhã ({staffMember?.workingHours?.start || '09:30'} às {shiftType === 'morning_only' ? (staffMember?.workingHours?.end || '12:30') : (staffMember?.workingHours?.lunchStart || '12:30')})
+                      </Text>
+                      <Text style={[styles.shiftHint, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
+                        {isSelectedToday && visibleMorningSlots.length === 0
+                          ? 'Período encerrado'
+                          : `Vagas disponíveis (${durationMinutes} min)`}
+                      </Text>
+                    </View>
 
-                  {shiftType === 'afternoon_only' ? (
-                    <View style={[styles.shiftOffNoticeBox, isBarber ? styles.shiftOffBarber : styles.shiftOffBeauty]}>
-                      <Text style={[styles.shiftOffNoticeText, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                        Não existem horários de atendimento disponíveis no período da manhã para esta seleção.
-                      </Text>
-                    </View>
-                  ) : isSelectedToday && visibleMorningSlots.length === 0 ? (
-                    <View style={[styles.shiftOffNoticeBox, isBarber ? styles.shiftOffBarber : styles.shiftOffBeauty]}>
-                      <Text style={[styles.shiftOffNoticeText, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                        O período da manhã de hoje já terminou. Apenas horários da tarde estão disponíveis.
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={styles.slotsGrid}>
-                      {visibleMorningSlots.map(renderSlotButton)}
-                    </View>
-                  )}
-                </View>
+                    {isSelectedToday && visibleMorningSlots.length === 0 ? (
+                      <View style={[styles.shiftOffNoticeBox, isBarber ? styles.shiftOffBarber : styles.shiftOffBeauty]}>
+                        <Text style={[styles.shiftOffNoticeText, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
+                          O período da manhã de hoje já terminou.
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.slotsGrid}>
+                        {visibleMorningSlots.map(renderSlotButton)}
+                      </View>
+                    )}
+                  </View>
+                )}
 
                 {/* Pause / Lunch Notice (apenas exibido se o profissional trabalhar nos dois turnos) */}
-                {shiftType === 'all_day' && (
+                {shiftType === 'all_day' && !requiresPartnerAvailability && (
                   <View style={styles.lunchNoticeRow}>
                     <Text style={[styles.lunchNoticeText, { color: isBarber ? '#71717A' : '#9CA3AF' }]}>
-                      Intervalo de Almoço: 12:30 às 14:00
+                      Intervalo de Almoço: {staffMember?.workingHours?.lunchStart || '12:30'} às {staffMember?.workingHours?.lunchEnd || '14:00'}
                     </Text>
                   </View>
                 )}
 
-                {/* Section: Tarde (14:00 - 19:00) */}
-                <View style={styles.shiftSection}>
-                  <View style={styles.shiftHeaderRow}>
-                    <Text style={[styles.shiftTitle, { color: isBarber ? '#F3F4F6' : '#111827' }]}>
-                      3. Tarde (14:00 às 19:00)
-                    </Text>
-                    <Text style={[styles.shiftHint, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
-                      {shiftType === 'morning_only'
-                        ? 'Sem vagas de tarde'
-                        : isSelectedToday && visibleAfternoonSlots.length === 0
-                        ? 'Período encerrado'
-                        : `Vagas disponíveis (${durationMinutes} min)`}
-                    </Text>
-                  </View>
+                {/* Section: Tarde (oculta se o colaborador for Só Manhã) */}
+                {shiftType !== 'morning_only' && (
+                  <View style={styles.shiftSection}>
+                    <View style={styles.shiftHeaderRow}>
+                      <Text style={[styles.shiftTitle, { color: isBarber ? '#F3F4F6' : '#111827' }]}>
+                        {requiresPartnerAvailability
+                          ? 'Horário Noturno (a partir das 18:00)'
+                          : `Tarde (${shiftType === 'afternoon_only' ? (staffMember?.workingHours?.start || '14:00') : (staffMember?.workingHours?.lunchEnd || '14:00')} às ${staffMember?.workingHours?.end || '19:00'})`}
+                      </Text>
+                      <Text style={[styles.shiftHint, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
+                        {isSelectedToday && visibleAfternoonSlots.length === 0
+                          ? 'Período encerrado'
+                          : `Vagas disponíveis (${durationMinutes} min)`}
+                      </Text>
+                    </View>
 
-                  {shiftType === 'morning_only' ? (
-                    <View style={[styles.shiftOffNoticeBox, isBarber ? styles.shiftOffBarber : styles.shiftOffBeauty]}>
-                      <Text style={[styles.shiftOffNoticeText, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                        Não existem horários de atendimento disponíveis no período da tarde para esta seleção.
-                      </Text>
-                    </View>
-                  ) : isSelectedToday && visibleAfternoonSlots.length === 0 ? (
-                    <View style={[styles.shiftOffNoticeBox, isBarber ? styles.shiftOffBarber : styles.shiftOffBeauty]}>
-                      <Text style={[styles.shiftOffNoticeText, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                        O período da tarde de hoje já terminou.
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={styles.slotsGrid}>
-                      {visibleAfternoonSlots.map(renderSlotButton)}
-                    </View>
-                  )}
-                </View>
+                    {isSelectedToday && visibleAfternoonSlots.length === 0 ? (
+                      <View style={[styles.shiftOffNoticeBox, isBarber ? styles.shiftOffBarber : styles.shiftOffBeauty]}>
+                        <Text style={[styles.shiftOffNoticeText, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
+                          O período da tarde de hoje já terminou.
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.slotsGrid}>
+                        {visibleAfternoonSlots.map(renderSlotButton)}
+                      </View>
+                    )}
+                  </View>
+                )}
               </>
             );
           })()}

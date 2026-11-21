@@ -12,7 +12,7 @@ import {
   Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { SalonBranch, Service, ServiceExperienceConfig, ServiceScheduleConfig } from '../types';
+import { SalonBranch, Service, ServiceExperienceConfig, ServiceScheduleConfig, ServiceZoneConfig } from '../types';
 import { Theme } from '../constants/theme';
 import { INITIAL_ROLE_PINS } from '../constants/mockData';
 import { FinancialDashboard } from '../components/FinancialDashboard';
@@ -24,6 +24,7 @@ import {
 import { ExperienceConfigSection } from '../components/ExperienceConfigSection';
 import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
+import { ZoneConfigSection } from '../components/ZoneConfigSection';
 
 const showAdminNotice = (message: string) => {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -190,9 +191,11 @@ export const AdminConfigView: React.FC = () => {
   const [beautyPin, setBeautyPin] = useState(config.pins?.gestorBeautyPin || INITIAL_ROLE_PINS.gestorBeautyPin);
   const [staffPin, setStaffPin] = useState(config.pins?.staffPin || INITIAL_ROLE_PINS.staffPin);
 
-  // Payment details for Experiences (MB WAY & IBAN 24h before)
-  const [mbwayPhone, setMbwayPhone] = useState(config.mbwayPhone || '963 481 900');
+  // Payment details for Experiences (NIB/IBAN & Entidade/Referência)
   const [ibanNumber, setIbanNumber] = useState(config.ibanNumber || '');
+  const [nibNumber, setNibNumber] = useState(config.nibNumber || '');
+  const [multibancoEntity, setMultibancoEntity] = useState(config.multibancoEntity || '');
+  const [multibancoReference, setMultibancoReference] = useState(config.multibancoReference || '');
   const [paymentHolder, setPaymentHolder] = useState(config.paymentHolder || 'Almare — Barbearia & Estética');
   const [prevConfig, setPrevConfig] = useState(config);
 
@@ -210,8 +213,10 @@ export const AdminConfigView: React.FC = () => {
     setBarberPin(config.pins?.gestorBarberPin || INITIAL_ROLE_PINS.gestorBarberPin);
     setBeautyPin(config.pins?.gestorBeautyPin || INITIAL_ROLE_PINS.gestorBeautyPin);
     setStaffPin(config.pins?.staffPin || INITIAL_ROLE_PINS.staffPin);
-    setMbwayPhone(config.mbwayPhone || '963 481 900');
     setIbanNumber(config.ibanNumber || '');
+    setNibNumber(config.nibNumber || '');
+    setMultibancoEntity(config.multibancoEntity || '');
+    setMultibancoReference(config.multibancoReference || '');
     setPaymentHolder(config.paymentHolder || 'Almare — Barbearia & Estética');
   }
 
@@ -236,8 +241,10 @@ export const AdminConfigView: React.FC = () => {
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [isExperience, setIsExperience] = useState(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
+  const [zoneConfigDraft, setZoneConfigDraft] = useState<ServiceZoneConfig | undefined>(undefined);
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
   const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
+  const [allowedStaffIdsDraft, setAllowedStaffIdsDraft] = useState<string[] | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState(false);
   const [expPersonalized, setExpPersonalized] = useState(false);
 
@@ -321,8 +328,10 @@ export const AdminConfigView: React.FC = () => {
       beautyAddress: beautyAddr,
       beautyPhone,
       beautyOpenDays: beautyHours,
-      mbwayPhone: mbwayPhone.trim() || '963 481 900',
       ibanNumber: ibanNumber.trim(),
+      nibNumber: nibNumber.trim(),
+      multibancoEntity: multibancoEntity.trim(),
+      multibancoReference: multibancoReference.trim(),
       paymentHolder: paymentHolder.trim() || 'Almare — Barbearia & Estética',
       pins: {
         adminPin: adminPin.trim() || INITIAL_ROLE_PINS.adminPin,
@@ -348,8 +357,10 @@ export const AdminConfigView: React.FC = () => {
     setSelectedExtraIds([]);
     setIsExperience(false);
     setExpConfigDraft(undefined);
+    setZoneConfigDraft(undefined);
     setScheduleConfigDraft(undefined);
     setDefaultStaffIdDraft(undefined);
+    setAllowedStaffIdsDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -374,12 +385,18 @@ export const AdminConfigView: React.FC = () => {
         ? JSON.parse(JSON.stringify(service.experienceConfig))
         : undefined
     );
+    setZoneConfigDraft(
+      service.zoneConfig
+        ? JSON.parse(JSON.stringify(service.zoneConfig))
+        : undefined
+    );
     setScheduleConfigDraft(
       service.scheduleConfig
         ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
     setDefaultStaffIdDraft(service.defaultStaffId || undefined);
+    setAllowedStaffIdsDraft(service.allowedStaffIds ? [...service.allowedStaffIds] : undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -403,6 +420,7 @@ export const AdminConfigView: React.FC = () => {
     const durNum = parseInt(newServDur, 10) || 30;
 
     const experienceConfig = isExperience ? expConfigDraft : undefined;
+    const zoneConfig = zoneConfigDraft?.enabled && zoneConfigDraft.zones.length > 0 ? zoneConfigDraft : undefined;
     const scheduleConfig = scheduleConfigDraft?.enabled ? scheduleConfigDraft : undefined;
 
     if (editingService) {
@@ -417,8 +435,10 @@ export const AdminConfigView: React.FC = () => {
         durationMinutes: durNum,
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        zoneConfig,
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
+        allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
       });
     } else {
       await addService({
@@ -432,8 +452,10 @@ export const AdminConfigView: React.FC = () => {
         iconName: '',
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        zoneConfig,
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
+        allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
       });
     }
 
@@ -579,39 +601,64 @@ export const AdminConfigView: React.FC = () => {
               </View>
             </View>
 
-            {/* Experience Payment Config (MB WAY & IBAN 24h before) */}
+            {/* Experience Payment Config (NIB/IBAN & Entidade/Referência) */}
             <View style={styles.sectionCard}>
               <Text style={[styles.sectionTitle, { color: '#10B981' }]}>
-                💳 Validação de Experiências (MB WAY &amp; IBAN — 24h Antes)
+                💳 Pagamento de Experiências (NIB/IBAN &amp; Entidade/Referência)
               </Text>
               <Text style={styles.sectionSub}>
-                Estes dados aparecem automaticamente aos clientes que reservam a Grand Romance Experience (com botão de cópia a 1 toque) e nas mensagens VIP de WhatsApp do Gestor.
+                Estes dados aparecem aos clientes que reservam a Experiência. A marcação fica pendente até o cliente indicar como paga e o gestor recebe a confirmação imediata.
               </Text>
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Número MB WAY Oficial</Text>
-                <TextInput
-                  style={styles.input}
-                  value={mbwayPhone}
-                  onChangeText={setMbwayPhone}
-                  placeholder="Ex: 963 481 900 / 967 753 040"
-                  placeholderTextColor="#71717A"
-                />
-              </View>
-
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>IBAN para Transferência (Opcional)</Text>
+                <Text style={styles.label}>IBAN (Transferência Bancária)</Text>
                 <TextInput
                   style={styles.input}
                   value={ibanNumber}
                   onChangeText={setIbanNumber}
-                  placeholder="Ex: PT50 0000 0000 0000 0000 0000 0 (opcional)"
+                  placeholder="Ex: PT50 0000 0000 0000 0000 0000 0"
                   placeholderTextColor="#71717A"
                 />
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Nome do Titular da Conta / MB WAY</Text>
+                <Text style={styles.label}>NIB (Opcional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={nibNumber}
+                  onChangeText={setNibNumber}
+                  placeholder="Ex: 0000 0000 0000 0000 0000 0"
+                  placeholderTextColor="#71717A"
+                />
+              </View>
+
+              <View style={styles.rowTwo}>
+                <View style={[styles.fieldGroup, { flex: 1, marginRight: 8 }]}>
+                  <Text style={styles.label}>Entidade Multibanco</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={multibancoEntity}
+                    onChangeText={setMultibancoEntity}
+                    placeholder="Ex: 21312"
+                    placeholderTextColor="#71717A"
+                    keyboardType="numeric"
+                  />
+                </View>
+                <View style={[styles.fieldGroup, { flex: 1 }]}>
+                  <Text style={styles.label}>Referência Multibanco</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={multibancoReference}
+                    onChangeText={setMultibancoReference}
+                    placeholder="Ex: 123 456 789"
+                    placeholderTextColor="#71717A"
+                    keyboardType="numeric"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Nome do Titular da Conta</Text>
                 <TextInput
                   style={styles.input}
                   value={paymentHolder}
@@ -1354,6 +1401,15 @@ export const AdminConfigView: React.FC = () => {
                 </View>
               )}
 
+              {/* Zonas / Mini-Zonas Selecionáveis */}
+              <ZoneConfigSection
+                branch={newServBranch}
+                value={zoneConfigDraft}
+                onChange={setZoneConfigDraft}
+                variant="dark"
+                accentColor={Theme.colors.brandSecondary}
+              />
+
               {/* Horários Específicos do Serviço (Semanal / Mensal / Datas Exatas) */}
               <ServiceScheduleEditor
                 value={scheduleConfigDraft}
@@ -1363,6 +1419,8 @@ export const AdminConfigView: React.FC = () => {
                 staffList={staff.filter(s => s.branch === newServBranch)}
                 defaultStaffId={defaultStaffIdDraft}
                 onChangeDefaultStaffId={setDefaultStaffIdDraft}
+                allowedStaffIds={allowedStaffIdsDraft}
+                onChangeAllowedStaffIds={setAllowedStaffIdsDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}

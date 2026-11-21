@@ -14,7 +14,7 @@ import {
   Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { Service, StaffMember, ServiceExperienceConfig, ServiceScheduleConfig } from '../types';
+import { Service, StaffMember, ServiceExperienceConfig, ServiceScheduleConfig, ServiceZoneConfig } from '../types';
 import { Theme } from '../constants/theme';
 import {
   getGestorNotifyClientWhatsAppUrl,
@@ -29,7 +29,8 @@ import {
 } from '../components/ExperienceConfigSection';
 import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
-import { getTodayDateString, getOffsetDateString } from '../utils/scheduleHelper';
+import { ZoneConfigSection } from '../components/ZoneConfigSection';
+import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
 const DEFAULT_BEAUTY_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200';
 const BEAUTY_AVATAR_PRESETS = [
@@ -84,8 +85,10 @@ export const GestorBeautyView: React.FC = () => {
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [isExperience, setIsExperience] = useState<boolean>(false);
   const [expConfigDraft, setExpConfigDraft] = useState<ServiceExperienceConfig | undefined>(undefined);
+  const [zoneConfigDraft, setZoneConfigDraft] = useState<ServiceZoneConfig | undefined>(undefined);
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
   const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
+  const [allowedStaffIdsDraft, setAllowedStaffIdsDraft] = useState<string[] | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState<boolean>(false);
   const [expPersonalized, setExpPersonalized] = useState<boolean>(false);
   const [showInlineNewExtra, setShowInlineNewExtra] = useState(false);
@@ -109,6 +112,8 @@ export const GestorBeautyView: React.FC = () => {
   const [staffPin, setStaffPin] = useState('');
   const [staffName, setStaffName] = useState('');
   const [staffRole, setStaffRole] = useState('Especialista Head-Spa');
+  const [staffSpecialties, setStaffSpecialties] = useState<string[]>([]);
+  const [customSpecialtyInput, setCustomSpecialtyInput] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
   const [staffAvatar, setStaffAvatar] = useState(DEFAULT_BEAUTY_AVATAR);
   const [staffStatus, setStaffStatus] = useState<'active' | 'inactive'>('active');
@@ -283,8 +288,10 @@ export const GestorBeautyView: React.FC = () => {
     setSelectedExtraIds([]);
     setIsExperience(false);
     setExpConfigDraft(undefined);
+    setZoneConfigDraft(undefined);
     setScheduleConfigDraft(undefined);
     setDefaultStaffIdDraft(undefined);
+    setAllowedStaffIdsDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -308,12 +315,18 @@ export const GestorBeautyView: React.FC = () => {
         ? JSON.parse(JSON.stringify(service.experienceConfig))
         : undefined
     );
+    setZoneConfigDraft(
+      service.zoneConfig
+        ? JSON.parse(JSON.stringify(service.zoneConfig))
+        : undefined
+    );
     setScheduleConfigDraft(
       service.scheduleConfig
         ? JSON.parse(JSON.stringify(service.scheduleConfig))
         : undefined
     );
     setDefaultStaffIdDraft(service.defaultStaffId || undefined);
+    setAllowedStaffIdsDraft(service.allowedStaffIds ? [...service.allowedStaffIds] : undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -362,6 +375,7 @@ export const GestorBeautyView: React.FC = () => {
     const durNum = parseInt(newServDur, 10) || 45;
 
     const experienceConfig = isExperience ? expConfigDraft : undefined;
+    const zoneConfig = zoneConfigDraft?.enabled && zoneConfigDraft.zones.length > 0 ? zoneConfigDraft : undefined;
     const scheduleConfig = scheduleConfigDraft?.enabled ? scheduleConfigDraft : undefined;
 
     if (editingService) {
@@ -375,8 +389,10 @@ export const GestorBeautyView: React.FC = () => {
         durationMinutes: durNum,
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        zoneConfig,
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
+        allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
       });
     } else {
       await addService({
@@ -390,8 +406,10 @@ export const GestorBeautyView: React.FC = () => {
         iconName: '',
         compatibleExtraIds: hasExtras ? selectedExtraIds : [],
         experienceConfig,
+        zoneConfig,
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
+        allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
       });
     }
 
@@ -419,6 +437,8 @@ export const GestorBeautyView: React.FC = () => {
     setStaffPin(nextPin);
     setStaffName('');
     setStaffRole('Especialista Head-Spa');
+    setStaffSpecialties(['Head-Spa', 'Manicure / Pedicure']);
+    setCustomSpecialtyInput('');
     setStaffPhone('');
     setStaffAvatar(DEFAULT_BEAUTY_AVATAR);
     setStaffStatus('active');
@@ -441,6 +461,8 @@ export const GestorBeautyView: React.FC = () => {
     setStaffPin(member.pin || generateStaffPin('beauty'));
     setStaffName(member.name);
     setStaffRole(member.roleTitle);
+    setStaffSpecialties(Array.isArray(member.specialties) ? [...member.specialties] : []);
+    setCustomSpecialtyInput('');
     setStaffPhone(member.phone || '');
     setStaffAvatar(member.avatar || DEFAULT_BEAUTY_AVATAR);
     setStaffStatus(member.status === 'inactive' ? 'inactive' : 'active');
@@ -533,6 +555,7 @@ export const GestorBeautyView: React.FC = () => {
         pin: staffPin.trim() || editingStaffMember.pin,
         name: staffName.trim(),
         roleTitle: staffRole.trim() || 'Especialista Beauty',
+        specialties: staffSpecialties.length > 0 ? staffSpecialties : ['Head-Spa', 'Manicure / Pedicure'],
         avatar: staffAvatar || DEFAULT_BEAUTY_AVATAR,
         phone: '',
         status: staffStatus,
@@ -556,7 +579,7 @@ export const GestorBeautyView: React.FC = () => {
         avatar: staffAvatar || DEFAULT_BEAUTY_AVATAR,
         phone: '',
         rating: 5.0,
-        specialties: ['Head-Spa', 'Manicure', 'Tratamentos'],
+        specialties: staffSpecialties.length > 0 ? staffSpecialties : ['Head-Spa', 'Manicure / Pedicure'],
         status: staffStatus,
         absenceNote: staffAbsenceNote.trim(),
         unavailableDates: staffUnavailableDates,
@@ -990,7 +1013,7 @@ export const GestorBeautyView: React.FC = () => {
                       {app.servicePrice} € • {app.serviceDuration} min • Data: {app.date}
                     </Text>
                     {app.experienceSelection ? (
-                      <View style={{ marginTop: 6, padding: 9, borderRadius: 8, backgroundColor: '#FFF9EC', borderWidth: 1, borderColor: '#D4AF37' }}>
+                      <View style={{ marginTop: 6, padding: 9, borderRadius: 8, backgroundColor: '#FFF9EC', borderWidth: 1, borderColor: app.experiencePaymentStatus === 'client_reported_paid' ? '#0284C7' : '#D4AF37' }}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                           <Text style={{ fontSize: 11, fontWeight: '800', color: '#B45309', flex: 1 }}>
                             🍽️ EXPERIÊNCIA: {app.experienceSelection.restaurantName}
@@ -1001,10 +1024,18 @@ export const GestorBeautyView: React.FC = () => {
                               paddingVertical: 2,
                               borderRadius: 6,
                               backgroundColor:
-                                app.experiencePaymentStatus === 'paid' ? '#D1FAE5' : '#FEF3C7',
+                                app.experiencePaymentStatus === 'paid'
+                                  ? '#D1FAE5'
+                                  : app.experiencePaymentStatus === 'client_reported_paid'
+                                  ? '#E0F2FE'
+                                  : '#FEF3C7',
                               borderWidth: 1,
                               borderColor:
-                                app.experiencePaymentStatus === 'paid' ? '#10B981' : '#F59E0B',
+                                app.experiencePaymentStatus === 'paid'
+                                  ? '#10B981'
+                                  : app.experiencePaymentStatus === 'client_reported_paid'
+                                  ? '#0284C7'
+                                  : '#F59E0B',
                             }}
                           >
                             <Text
@@ -1012,12 +1043,18 @@ export const GestorBeautyView: React.FC = () => {
                                 fontSize: 9.5,
                                 fontWeight: '900',
                                 color:
-                                  app.experiencePaymentStatus === 'paid' ? '#047857' : '#B45309',
+                                  app.experiencePaymentStatus === 'paid'
+                                    ? '#047857'
+                                    : app.experiencePaymentStatus === 'client_reported_paid'
+                                    ? '#0369A1'
+                                    : '#B45309',
                               }}
                             >
                               {app.experiencePaymentStatus === 'paid'
-                                ? '✅ EXPERIÊNCIA PAGA'
-                                : '⏳ AGUARDA MB WAY (24H)'}
+                                ? '✅ PAGAMENTO VALIDADO'
+                                : app.experiencePaymentStatus === 'client_reported_paid'
+                                ? '📩 CLIENTE INDICOU PAGO — VALIDAR'
+                                : '⏳ PENDENTE DE PAGAMENTO'}
                             </Text>
                           </View>
                         </View>
@@ -1025,7 +1062,7 @@ export const GestorBeautyView: React.FC = () => {
                           Menu Selecionado: {app.experienceSelection.menuName}
                         </Text>
 
-                        {/* Botões de controlo rápido do pagamento 24h antes */}
+                        {/* Botões de controlo rápido do pagamento NIB/IBAN ou Entidade/Referência */}
                         <View style={{ flexDirection: 'row', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                           <TouchableOpacity
                             style={{
@@ -1055,7 +1092,7 @@ export const GestorBeautyView: React.FC = () => {
                             >
                               {app.experiencePaymentStatus === 'paid'
                                 ? '↺ Reverter para Pendente'
-                                : '✅ Marcar Pago (MB WAY)'}
+                                : '✅ Validar Pagamento'}
                             </Text>
                           </TouchableOpacity>
 
@@ -1068,17 +1105,19 @@ export const GestorBeautyView: React.FC = () => {
                                 backgroundColor: '#D4AF37',
                               }}
                               onPress={() => {
-                                const url = getGestorExperiencePaymentWhatsAppUrl(
-                                  app,
-                                  config.mbwayPhoneBeauty || config.beautyPhone,
-                                  config.ibanNumber
-                                );
+                                const url = getGestorExperiencePaymentWhatsAppUrl(app, {
+                                  ibanNumber: config.ibanNumber,
+                                  nibNumber: config.nibNumber,
+                                  multibancoEntity: config.multibancoEntity,
+                                  multibancoReference: config.multibancoReference,
+                                  paymentHolder: config.paymentHolder,
+                                });
                                 Linking.openURL(url);
                               }}
                               activeOpacity={0.8}
                             >
                               <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#0D0D11' }}>
-                                📲 Lembrete VIP 24h (WhatsApp)
+                                📲 Enviar Dados Pagamento (WhatsApp)
                               </Text>
                             </TouchableOpacity>
                           )}
@@ -1358,31 +1397,53 @@ export const GestorBeautyView: React.FC = () => {
                     </View>
                   )}
 
-                  <View style={styles.scheduleValuesBox}>
-                    <View style={styles.scheduleValueCol}>
-                      <Text style={styles.scheduleValueLabel}>Dias Ativos</Text>
-                      <Text style={styles.scheduleValueText}>{member.workDays || 'Terça a Sábado'}</Text>
-                    </View>
+                  {(() => {
+                    const shiftType = getStaffShiftType(member);
+                    const lunchStart = member.workingHours?.lunchStart || '12:30';
+                    const lunchEnd = member.workingHours?.lunchEnd || '14:00';
+                    const showLunchPause = shiftType === 'all_day' && lunchStart !== lunchEnd;
 
-                    <View style={styles.scheduleValueCol}>
-                      <Text style={styles.scheduleValueLabel}>Manhã</Text>
-                      <Text style={styles.scheduleValueText}>
-                        {member.workingHours?.start || '09:30'} - {member.workingHours?.lunchStart || '12:30'}
-                      </Text>
-                    </View>
+                    return (
+                      <>
+                        <View style={styles.scheduleValuesBox}>
+                          <View style={styles.scheduleValueCol}>
+                            <Text style={styles.scheduleValueLabel}>Dias Ativos</Text>
+                            <Text style={styles.scheduleValueText}>{member.workDays || 'Terça a Sábado'}</Text>
+                          </View>
 
-                    <View style={styles.scheduleValueCol}>
-                      <Text style={styles.scheduleValueLabel}>Tarde</Text>
-                      <Text style={styles.scheduleValueText}>
-                        {member.workingHours?.lunchEnd || '14:00'} - {member.workingHours?.end || '19:00'}
-                      </Text>
-                    </View>
-                  </View>
+                          {shiftType !== 'afternoon_only' && (
+                            <View style={styles.scheduleValueCol}>
+                              <Text style={styles.scheduleValueLabel}>
+                                {shiftType === 'morning_only' ? 'Só Manhã' : 'Manhã'}
+                              </Text>
+                              <Text style={styles.scheduleValueText}>
+                                {member.workingHours?.start || '09:30'} -{' '}
+                                {shiftType === 'morning_only' ? (member.workingHours?.end || '12:30') : lunchStart}
+                              </Text>
+                            </View>
+                          )}
 
-                  <Text style={styles.schedulePauseHint}>
-                    Pausa de almoço: {member.workingHours?.lunchStart || '12:30'} às{' '}
-                    {member.workingHours?.lunchEnd || '14:00'}
-                  </Text>
+                          {shiftType !== 'morning_only' && (
+                            <View style={styles.scheduleValueCol}>
+                              <Text style={styles.scheduleValueLabel}>
+                                {shiftType === 'afternoon_only' ? 'Só Tarde' : 'Tarde'}
+                              </Text>
+                              <Text style={styles.scheduleValueText}>
+                                {shiftType === 'afternoon_only' ? (member.workingHours?.start || '14:00') : lunchEnd} -{' '}
+                                {member.workingHours?.end || '19:00'}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        {showLunchPause && (
+                          <Text style={styles.schedulePauseHint}>
+                            Pausa de almoço: {lunchStart} às {lunchEnd}
+                          </Text>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   <View style={styles.staffActionRow}>
                     <TouchableOpacity
@@ -1691,6 +1752,15 @@ export const GestorBeautyView: React.FC = () => {
                 </View>
               )}
 
+              {/* Zonas / Mini-Zonas Selecionáveis */}
+              <ZoneConfigSection
+                branch="beauty"
+                value={zoneConfigDraft}
+                onChange={setZoneConfigDraft}
+                variant="light"
+                accentColor={Theme.colors.beauty.accent}
+              />
+
               {/* Horários Específicos do Serviço (Semanal / Mensal / Datas Exatas) */}
               <ServiceScheduleEditor
                 value={scheduleConfigDraft}
@@ -1700,6 +1770,8 @@ export const GestorBeautyView: React.FC = () => {
                 staffList={beautyStaff}
                 defaultStaffId={defaultStaffIdDraft}
                 onChangeDefaultStaffId={setDefaultStaffIdDraft}
+                allowedStaffIds={allowedStaffIdsDraft}
+                onChangeAllowedStaffIds={setAllowedStaffIdsDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}
@@ -1931,6 +2003,73 @@ export const GestorBeautyView: React.FC = () => {
                 />
               </View>
 
+              {/* Especialidades / Áreas que a Especialista Domina */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Especialidades / Categorias que Realiza</Text>
+                <Text style={styles.modalFieldHint}>
+                  Selecione 1 ou mais especialidades. A cliente só verá esta profissional para os serviços correspondentes.
+                </Text>
+                <View style={styles.modalCatRow}>
+                  {Array.from(
+                    new Set([
+                      'Manicure / Pedicure',
+                      'Head-Spa',
+                      'Tratamentos',
+                      'Signature',
+                      'Estética Facial',
+                      'Cabeleireiro',
+                      ...services
+                        .filter(s => s.branch === 'beauty' && s.category.toLowerCase() !== 'extras')
+                        .map(s => s.category),
+                      ...staffSpecialties,
+                    ])
+                  ).map(spec => {
+                    const isSpecActive = staffSpecialties.includes(spec);
+                    return (
+                      <TouchableOpacity
+                        key={spec}
+                        style={[styles.modalCatPill, isSpecActive && styles.modalCatPillActive]}
+                        onPress={() => {
+                          setStaffSpecialties(prev =>
+                            prev.includes(spec) ? prev.filter(item => item !== spec) : [...prev, spec]
+                          );
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.modalCatPillText,
+                            isSpecActive && styles.modalCatPillTextActive,
+                          ]}
+                        >
+                          {isSpecActive ? '✓ ' : '+ '}{spec}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                  <TextInput
+                    style={[styles.input, { flex: 1 }]}
+                    value={customSpecialtyInput}
+                    onChangeText={setCustomSpecialtyInput}
+                    placeholder="Adicionar outra especialidade..."
+                    placeholderTextColor="#71717A"
+                  />
+                  <TouchableOpacity
+                    style={[styles.applyDateRangeBtn, { flex: 0, paddingHorizontal: 14, justifyContent: 'center' }]}
+                    onPress={() => {
+                      const val = customSpecialtyInput.trim();
+                      if (val && !staffSpecialties.includes(val)) {
+                        setStaffSpecialties(prev => [...prev, val]);
+                      }
+                      setCustomSpecialtyInput('');
+                    }}
+                  >
+                    <Text style={styles.applyDateRangeBtnText}>+ Juntar</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
               {/* Foto de Perfil / Rosto */}
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Foto de Rosto da Especialista</Text>
@@ -2137,29 +2276,31 @@ export const GestorBeautyView: React.FC = () => {
                 </View>
               </View>
 
-              <View style={styles.formGrid}>
-                <View style={styles.formCol}>
-                  <Text style={styles.modalLabel}>Início Almoço</Text>
-                  <TextInput
-                    style={styles.modalInput}
-                    value={staffLunchStart}
-                    onChangeText={setStaffLunchStart}
-                    placeholder="12:30"
-                    placeholderTextColor="#9CA3AF"
-                  />
-                </View>
+              {staffLunchStart !== staffLunchEnd && staffStart < '13:00' && staffEnd > '13:30' && (
+                <View style={styles.formGrid}>
+                  <View style={styles.formCol}>
+                    <Text style={styles.modalLabel}>Início Almoço</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value={staffLunchStart}
+                      onChangeText={setStaffLunchStart}
+                      placeholder="12:30"
+                      placeholderTextColor="#9CA3AF"
+                    />
+                  </View>
 
-                <View style={styles.formCol}>
-                  <Text style={styles.modalLabel}>Fim Almoço</Text>
-                  <TextInput
-                    style={styles.modalInput}
-                    value={staffLunchEnd}
-                    onChangeText={setStaffLunchEnd}
-                    placeholder="14:00"
-                    placeholderTextColor="#9CA3AF"
-                  />
+                  <View style={styles.formCol}>
+                    <Text style={styles.modalLabel}>Fim Almoço</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value={staffLunchEnd}
+                      onChangeText={setStaffLunchEnd}
+                      placeholder="14:00"
+                      placeholderTextColor="#9CA3AF"
+                    />
+                  </View>
                 </View>
-              </View>
+              )}
 
               <View style={styles.modalField}>
                 <Text style={styles.modalLabel}>Dias de Trabalho</Text>

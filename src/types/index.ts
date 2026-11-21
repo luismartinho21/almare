@@ -45,6 +45,21 @@ export interface ServiceScheduleConfig {
   allowedSlots?: string[]; // HH:MM; se vazio/omitido, todos os horários do salão
 }
 
+export interface ServiceZoneOption {
+  id: string;
+  name: string;
+  priceSupplement?: number;
+  durationSupplement?: number;
+}
+
+export interface ServiceZoneConfig {
+  enabled: boolean;
+  title?: string;
+  instruction?: string;
+  allowMultiple?: boolean;
+  zones: ServiceZoneOption[];
+}
+
 export interface Service {
   id: string;
   branch: SalonBranch;
@@ -57,8 +72,10 @@ export interface Service {
   iconName: string;
   compatibleExtraIds?: string[]; // IDs dos extras específicos que podem ser associados a este serviço
   experienceConfig?: ServiceExperienceConfig; // Configuração especial de experiência (ex: restaurante e menu)
+  zoneConfig?: ServiceZoneConfig; // Configuração de zonas / mini-zonas selecionáveis pelo cliente
   scheduleConfig?: ServiceScheduleConfig; // Horários personalizados do serviço (semanal, mensal ou datas específicas)
   defaultStaffId?: string; // ID do especialista pré-selecionado ou 'no_preference' (omitido = cliente escolhe)
+  allowedStaffIds?: string[]; // Lista de IDs de colaboradores autorizados (vazio/omitido = qualquer especialista da área)
 }
 
 export interface StaffMember {

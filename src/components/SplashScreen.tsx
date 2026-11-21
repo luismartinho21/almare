@@ -33,33 +33,32 @@ export function SplashScreen({ onFinished }: SplashScreenProps) {
   useEffect(() => {
     let isMounted = true;
 
-    // 1. Zoom linear contínuo durante 3800ms à mesma velocidade suave
+    // 1. Zoom linear contínuo durante 1400ms à mesma velocidade suave
     Animated.timing(zoomProgress, {
       toValue: 1,
-      duration: 3800,
-      easing: Easing.linear,
+      duration: 1400,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
 
-    // 2. Transição do texto: ao aproximar-se do pico de zoom (3300ms),
+    // 2. Transição do texto: ao aproximar-se do pico de zoom (1050ms),
     // o texto dissolve suavemente e o monograma "A" alinha-se ao centro perfeito
     const textFadeTimer = setTimeout(() => {
       if (!isMounted) return;
       Animated.timing(textFadeProgress, {
         toValue: 1,
-        duration: 500,
+        duration: 350,
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: true,
       }).start();
-    }, 3300);
+    }, 1050);
 
-    // 3. Pausa de 3 segundos no maior zoom mostrando EXCLUSIVAMENTE o "A" sem texto:
-    // O zoom atinge o pico aos 3800ms + 3000ms de permanência = 6800ms
+    // 3. Breve pausa elegante no maior zoom mostrando o "A" (2050ms) + fade out (300ms) = ~2.35s total
     const exitTimer = setTimeout(() => {
       if (!isMounted) return;
       Animated.timing(exitFadeProgress, {
         toValue: 0,
-        duration: 400,
+        duration: 300,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }).start(() => {
@@ -67,7 +66,7 @@ export function SplashScreen({ onFinished }: SplashScreenProps) {
           onFinished();
         }
       });
-    }, 6800);
+    }, 2050);
 
     return () => {
       isMounted = false;

@@ -19,35 +19,31 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.badge;
   const { config, updateConfig } = useApp();
 
-  const defaultMbway = isBarber ? '963 481 900' : '967 753 040';
-  const currentBranchMbway = isBarber
-    ? (config.mbwayPhone || defaultMbway)
-    : (config.mbwayPhoneBeauty || defaultMbway);
   const [expanded, setExpanded] = useState(false);
-  const [mbwayPhone, setMbwayPhone] = useState(currentBranchMbway);
   const [ibanNumber, setIbanNumber] = useState(config.ibanNumber || '');
+  const [nibNumber, setNibNumber] = useState(config.nibNumber || '');
+  const [multibancoEntity, setMultibancoEntity] = useState(config.multibancoEntity || '');
+  const [multibancoReference, setMultibancoReference] = useState(config.multibancoReference || '');
   const [paymentHolder, setPaymentHolder] = useState(config.paymentHolder || 'Almare — Barbearia & Estética');
   const [savedNotice, setSavedNotice] = useState(false);
   const [prevConfig, setPrevConfig] = useState(config);
 
   if (config !== prevConfig) {
     setPrevConfig(config);
-    setMbwayPhone(
-      isBarber
-        ? (config.mbwayPhone || defaultMbway)
-        : (config.mbwayPhoneBeauty || defaultMbway)
-    );
     setIbanNumber(config.ibanNumber || '');
+    setNibNumber(config.nibNumber || '');
+    setMultibancoEntity(config.multibancoEntity || '');
+    setMultibancoReference(config.multibancoReference || '');
     setPaymentHolder(config.paymentHolder || 'Almare — Barbearia & Estética');
   }
 
   const handleSave = async () => {
     await updateConfig({
       ...config,
-      ...(isBarber
-        ? { mbwayPhone: mbwayPhone.trim() || defaultMbway }
-        : { mbwayPhoneBeauty: mbwayPhone.trim() || defaultMbway }),
       ibanNumber: ibanNumber.trim(),
+      nibNumber: nibNumber.trim(),
+      multibancoEntity: multibancoEntity.trim(),
+      multibancoReference: multibancoReference.trim(),
       paymentHolder: paymentHolder.trim() || 'Almare — Barbearia & Estética',
     });
     setSavedNotice(true);
@@ -56,6 +52,15 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
       setExpanded(false);
     }, 1500);
   };
+
+  const summaryParts: string[] = [];
+  if (config.ibanNumber) summaryParts.push('IBAN ativo');
+  if (config.nibNumber) summaryParts.push('NIB ativo');
+  if (config.multibancoEntity && config.multibancoReference) {
+    summaryParts.push(`Ent. ${config.multibancoEntity} / Ref. ${config.multibancoReference}`);
+  }
+  const summaryText =
+    summaryParts.length > 0 ? summaryParts.join(' • ') : 'Toque em Configurar para definir NIB/IBAN ou Ent./Ref.';
 
   return (
     <View
@@ -71,11 +76,10 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
       >
         <View style={{ flex: 1, marginRight: 8 }}>
           <Text style={[styles.bannerTitle, { color: accentColor }]}>
-            💳 PAGAMENTO EXPERIÊNCIAS (MB WAY / IBAN — ATÉ 24H ANTES)
+            💳 PAGAMENTO EXPERIÊNCIAS (NIB/IBAN &amp; ENTIDADE/REFERÊNCIA)
           </Text>
           <Text style={[styles.bannerSub, { color: isBarber ? '#D4D4D8' : '#4B5563' }]}>
-            MB WAY ativo: <Text style={{ fontWeight: '800' }}>{currentBranchMbway}</Text>
-            {config.ibanNumber ? ` • IBAN Configurado` : ' • Sem IBAN (só MB WAY)'}
+            {summaryText}
           </Text>
         </View>
         <View
@@ -113,28 +117,12 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
           }}
         >
           <Text style={{ fontSize: 11, color: isBarber ? '#A1A1AA' : '#6B7280', marginBottom: 8, lineHeight: 15 }}>
-            Estes dados são mostrados automaticamente aos clientes no fim da marcação da Grand Romance Experience (com cópia a 1 toque) e usados no botão &quot;📲 Lembrete VIP 24h (WhatsApp)&quot;.
+            O cliente fica pendente até pagar por NIB/IBAN ou Entidade &amp; Referência e clicar em &quot;Já Efetuei o Pagamento&quot; — momento em que recebe a confirmação imediata na agenda.
           </Text>
 
           <View style={{ marginBottom: 7 }}>
             <Text style={{ fontSize: 11, fontWeight: '700', color: isBarber ? '#F4F4F5' : '#1F2937', marginBottom: 3 }}>
-              Número MB WAY Oficial:
-            </Text>
-            <TextInput
-              style={[
-                styles.paymentInput,
-                isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
-              ]}
-              value={mbwayPhone}
-              onChangeText={setMbwayPhone}
-              placeholder="Ex: 963 481 900 / 967 753 040"
-              placeholderTextColor="#71717A"
-            />
-          </View>
-
-          <View style={{ marginBottom: 7 }}>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: isBarber ? '#F4F4F5' : '#1F2937', marginBottom: 3 }}>
-              IBAN para Transferência Bancária (Opcional):
+              IBAN (Transferência Bancária):
             </Text>
             <TextInput
               style={[
@@ -143,14 +131,65 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
               ]}
               value={ibanNumber}
               onChangeText={setIbanNumber}
-              placeholder="Ex: PT50 0000 0000 0000 0000 0000 0 (opcional)"
+              placeholder="Ex: PT50 0000 0000 0000 0000 0000 0"
               placeholderTextColor="#71717A"
             />
           </View>
 
+          <View style={{ marginBottom: 7 }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: isBarber ? '#F4F4F5' : '#1F2937', marginBottom: 3 }}>
+              NIB (Opcional):
+            </Text>
+            <TextInput
+              style={[
+                styles.paymentInput,
+                isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
+              ]}
+              value={nibNumber}
+              onChangeText={setNibNumber}
+              placeholder="Ex: 0000 0000 0000 0000 0000 0"
+              placeholderTextColor="#71717A"
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 7 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: isBarber ? '#F4F4F5' : '#1F2937', marginBottom: 3 }}>
+                Entidade Multibanco:
+              </Text>
+              <TextInput
+                style={[
+                  styles.paymentInput,
+                  isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
+                ]}
+                value={multibancoEntity}
+                onChangeText={setMultibancoEntity}
+                placeholder="Ex: 21312"
+                placeholderTextColor="#71717A"
+                keyboardType="numeric"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: isBarber ? '#F4F4F5' : '#1F2937', marginBottom: 3 }}>
+                Referência Multibanco:
+              </Text>
+              <TextInput
+                style={[
+                  styles.paymentInput,
+                  isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
+                ]}
+                value={multibancoReference}
+                onChangeText={setMultibancoReference}
+                placeholder="Ex: 123 456 789"
+                placeholderTextColor="#71717A"
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
+
           <View style={{ marginBottom: 10 }}>
             <Text style={{ fontSize: 11, fontWeight: '700', color: isBarber ? '#F4F4F5' : '#1F2937', marginBottom: 3 }}>
-              Nome do Titular da Conta / MB WAY:
+              Nome do Titular da Conta:
             </Text>
             <TextInput
               style={[
@@ -177,8 +216,8 @@ export const ExperiencePaymentConfigBanner: React.FC<{ branch: SalonBranch }> = 
           >
             <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '900' }}>
               {savedNotice
-                ? '✓ Dados MB WAY & IBAN Atualizados!'
-                : '💾 Guardar Dados MB WAY / IBAN'}
+                ? '✓ Dados NIB/IBAN & Referência Guardados!'
+                : '💾 Guardar Dados NIB/IBAN & Referência'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -200,32 +239,31 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.badge;
   const restaurants = expConfigDraft?.restaurants || [];
 
-  const defaultMbway = isBarber ? '963 481 900' : '967 753 040';
   const { config, updateConfig } = useApp();
-  const [mbwayPhone, setMbwayPhone] = useState(
-    isBarber ? (config.mbwayPhone || defaultMbway) : (config.mbwayPhoneBeauty || defaultMbway)
-  );
   const [ibanNumber, setIbanNumber] = useState(config.ibanNumber || '');
+  const [nibNumber, setNibNumber] = useState(config.nibNumber || '');
+  const [multibancoEntity, setMultibancoEntity] = useState(config.multibancoEntity || '');
+  const [multibancoReference, setMultibancoReference] = useState(config.multibancoReference || '');
   const [paymentHolder, setPaymentHolder] = useState(config.paymentHolder || 'Almare — Barbearia & Estética');
   const [paymentSavedMsg, setPaymentSavedMsg] = useState(false);
   const [prevConfig, setPrevConfig] = useState(config);
 
   if (config !== prevConfig) {
     setPrevConfig(config);
-    setMbwayPhone(
-      isBarber ? (config.mbwayPhone || defaultMbway) : (config.mbwayPhoneBeauty || defaultMbway)
-    );
     setIbanNumber(config.ibanNumber || '');
+    setNibNumber(config.nibNumber || '');
+    setMultibancoEntity(config.multibancoEntity || '');
+    setMultibancoReference(config.multibancoReference || '');
     setPaymentHolder(config.paymentHolder || 'Almare — Barbearia & Estética');
   }
 
   const handleSavePaymentDetails = async () => {
     await updateConfig({
       ...config,
-      ...(isBarber
-        ? { mbwayPhone: mbwayPhone.trim() || defaultMbway }
-        : { mbwayPhoneBeauty: mbwayPhone.trim() || defaultMbway }),
       ibanNumber: ibanNumber.trim(),
+      nibNumber: nibNumber.trim(),
+      multibancoEntity: multibancoEntity.trim(),
+      multibancoReference: multibancoReference.trim(),
       paymentHolder: paymentHolder.trim() || 'Almare — Barbearia & Estética',
     });
     setPaymentSavedMsg(true);
@@ -361,7 +399,7 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
             </Text>
           </TouchableOpacity>
 
-          {/* Configuração Direta de MB WAY & IBAN para validação até 24h antes */}
+          {/* Configuração Direta de NIB/IBAN & Entidade/Referência para validação até 24h antes */}
           <View
             style={{
               marginTop: 12,
@@ -371,31 +409,15 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
             }}
           >
             <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#10B981', marginBottom: 2 }}>
-              💳 Dados de Pagamento (MB WAY / IBAN — Até 24h Antes)
+              💳 Pagamento da Experiência (NIB/IBAN &amp; Entidade/Referência)
             </Text>
             <Text style={{ fontSize: 10.5, color: isBarber ? '#A1A1AA' : '#6B7280', marginBottom: 8, lineHeight: 14 }}>
-              Apresentados ao cliente no fim da reserva (com cópia a 1 toque) e enviados no lembrete VIP de WhatsApp.
+              Apresentados ao cliente no fim da reserva (com cópia a 1 toque). A marcação fica pendente até o cliente indicar como paga.
             </Text>
 
             <View style={{ marginBottom: 6 }}>
               <Text style={{ fontSize: 10.5, fontWeight: '700', color: isBarber ? '#E4E4E7' : '#374151', marginBottom: 3 }}>
-                Número MB WAY:
-              </Text>
-              <TextInput
-                style={[
-                  styles.paymentInput,
-                  isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
-                ]}
-                value={mbwayPhone}
-                onChangeText={setMbwayPhone}
-                placeholder="Ex: 963 481 900 / 967 753 040"
-                placeholderTextColor="#71717A"
-              />
-            </View>
-
-            <View style={{ marginBottom: 6 }}>
-              <Text style={{ fontSize: 10.5, fontWeight: '700', color: isBarber ? '#E4E4E7' : '#374151', marginBottom: 3 }}>
-                IBAN para Transferência (Opcional):
+                IBAN (Transferência Bancária):
               </Text>
               <TextInput
                 style={[
@@ -409,9 +431,60 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
               />
             </View>
 
+            <View style={{ marginBottom: 6 }}>
+              <Text style={{ fontSize: 10.5, fontWeight: '700', color: isBarber ? '#E4E4E7' : '#374151', marginBottom: 3 }}>
+                NIB (Opcional):
+              </Text>
+              <TextInput
+                style={[
+                  styles.paymentInput,
+                  isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
+                ]}
+                value={nibNumber}
+                onChangeText={setNibNumber}
+                placeholder="Ex: 0000 0000 0000 0000 0000 0"
+                placeholderTextColor="#71717A"
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '700', color: isBarber ? '#E4E4E7' : '#374151', marginBottom: 3 }}>
+                  Entidade MB:
+                </Text>
+                <TextInput
+                  style={[
+                    styles.paymentInput,
+                    isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
+                  ]}
+                  value={multibancoEntity}
+                  onChangeText={setMultibancoEntity}
+                  placeholder="Ex: 21312"
+                  placeholderTextColor="#71717A"
+                  keyboardType="numeric"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '700', color: isBarber ? '#E4E4E7' : '#374151', marginBottom: 3 }}>
+                  Referência MB:
+                </Text>
+                <TextInput
+                  style={[
+                    styles.paymentInput,
+                    isBarber ? styles.paymentInputBarber : styles.paymentInputBeauty,
+                  ]}
+                  value={multibancoReference}
+                  onChangeText={setMultibancoReference}
+                  placeholder="Ex: 123 456 789"
+                  placeholderTextColor="#71717A"
+                  keyboardType="numeric"
+                />
+              </View>
+            </View>
+
             <View style={{ marginBottom: 8 }}>
               <Text style={{ fontSize: 10.5, fontWeight: '700', color: isBarber ? '#E4E4E7' : '#374151', marginBottom: 3 }}>
-                Titular da Conta / MB WAY:
+                Titular da Conta:
               </Text>
               <TextInput
                 style={[
@@ -437,7 +510,7 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
               activeOpacity={0.8}
             >
               <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>
-                {paymentSavedMsg ? '✓ Dados MB WAY / IBAN Guardados!' : '💾 Guardar MB WAY / IBAN da Experiência'}
+                {paymentSavedMsg ? '✓ Dados NIB/IBAN & Referência Guardados!' : '💾 Guardar NIB/IBAN & Referência'}
               </Text>
             </TouchableOpacity>
           </View>

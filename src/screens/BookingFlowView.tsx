@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Animated, Easing, Platform, Alert } from 'react-native';
-import { Service, StaffMember, Appointment, BookingExperienceSelection } from '../types';
+import { Service, StaffMember, Appointment, BookingExperienceSelection, ServiceZoneOption } from '../types';
 import { useApp } from '../context/AppContext';
 import { Theme } from '../constants/theme';
 import { ServiceCard } from '../components/ServiceCard';
@@ -111,6 +111,73 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     return staff.filter(s => s.branch === activeBranch);
   }, [staff, activeBranch]);
 
+  const eligibleBranchStaff = useMemo(() => {
+    if (selectedServices.length === 0) return branchStaff;
+
+    const normalizeText = (txt: string) =>
+      txt
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+
+    const matchesServiceSpecialty = (member: StaffMember, service: Service): boolean => {
+      if (!member.specialties || member.specialties.length === 0) return false;
+      const catNorm = normalizeText(service.category);
+      const nameNorm = normalizeText(service.name);
+      const catTokens = catNorm.split(/[\s/,-]+/).filter(t => t.length >= 4);
+
+      return member.specialties.some(spec => {
+        const specNorm = normalizeText(spec);
+        if (!specNorm) return false;
+        if (catNorm.includes(specNorm) || specNorm.includes(catNorm)) return true;
+        if (nameNorm.includes(specNorm)) return true;
+        return catTokens.some(token => specNorm.includes(token) || token.includes(specNorm.slice(0, 4)));
+      });
+    };
+
+    // 1. Restrição explícita configurada pelo Gestor no serviço (allowedStaffIds)
+    const restrictedServices = selectedServices.filter(
+      s => Array.isArray(s.allowedStaffIds) && s.allowedStaffIds.length > 0
+    );
+
+    let candidates = branchStaff;
+    if (restrictedServices.length > 0) {
+      const intersected = branchStaff.filter(member =>
+        restrictedServices.every(s => s.allowedStaffIds!.includes(member.id))
+      );
+      if (intersected.length > 0) {
+        candidates = intersected;
+      } else {
+        const unionIds = new Set(restrictedServices.flatMap(s => s.allowedStaffIds!));
+        const union = branchStaff.filter(member => unionIds.has(member.id));
+        if (union.length > 0) candidates = union;
+      }
+    }
+
+    // 2. Filtragem por especialidade do colaborador (apenas para serviços principais sem allowedStaffIds explícito)
+    const primaryOpenServices = selectedServices.filter(
+      s =>
+        s.category.toLowerCase() !== 'extras' &&
+        (!s.allowedStaffIds || s.allowedStaffIds.length === 0)
+    );
+
+    if (primaryOpenServices.length > 0 && restrictedServices.length === 0) {
+      const specialtyFiltered = candidates.filter(member =>
+        primaryOpenServices.every(service => {
+          const anyStaffHasSpec = candidates.some(m => matchesServiceSpecialty(m, service));
+          if (!anyStaffHasSpec) return true;
+          return matchesServiceSpecialty(member, service);
+        })
+      );
+      if (specialtyFiltered.length > 0) {
+        candidates = specialtyFiltered;
+      }
+    }
+
+    return candidates;
+  }, [branchStaff, selectedServices]);
+
   const oppositeBranchStaff = useMemo(() => {
     return staff.filter(s => s.branch !== activeBranch);
   }, [staff, activeBranch]);
@@ -126,8 +193,9 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
   const [selectedDate, setSelectedDate] = useState<string>(() => getInitialBookingDate());
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string>('');
 
-  // Experiências especiais (Restaurante & Menu)
+  // Experiências especiais (Restaurante & Menu) e Zonas / Mini-Zonas
   const [experienceSelections, setExperienceSelections] = useState<Record<string, BookingExperienceSelection>>({});
+  const [zoneSelections, setZoneSelections] = useState<Record<string, ServiceZoneOption[]>>({});
   const [activeExpModalService, setActiveExpModalService] = useState<Service | null>(null);
   const [prevBranch, setPrevBranch] = useState(activeBranch);
   const [prevCoupleExp, setPrevCoupleExp] = useState(isCoupleExperienceSelected);
@@ -139,6 +207,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     setIsNoPreference(false);
     setSelectedTimeSlot('');
     setExperienceSelections({});
+    setZoneSelections({});
   }
 
   if (isCoupleExperienceSelected !== prevCoupleExp) {
@@ -155,9 +224,16 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       const exists = prev.some(s => s.id === service.id);
       let nextServices: Service[];
       if (exists) {
-        // Limpar escolha de experiência se for desselecionado
+        // Limpar escolha de experiência ou zonas se for desselecionado
         if (service.experienceConfig?.enabled) {
           setExperienceSelections(curr => {
+            const next = { ...curr };
+            delete next[service.id];
+            return next;
+          });
+        }
+        if (service.zoneConfig?.enabled) {
+          setZoneSelections(curr => {
             const next = { ...curr };
             delete next[service.id];
             return next;
@@ -187,18 +263,40 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     });
   };
 
+  const handleToggleZone = (service: Service, zone: ServiceZoneOption) => {
+    const allowMultiple = Boolean(service.zoneConfig?.allowMultiple);
+    setZoneSelections(prev => {
+      const current = prev[service.id] || [];
+      const exists = current.some(z => z.id === zone.id);
+      if (allowMultiple) {
+        const next = exists ? current.filter(z => z.id !== zone.id) : [...current, zone];
+        return { ...prev, [service.id]: next };
+      }
+      return { ...prev, [service.id]: exists ? [] : [zone] };
+    });
+  };
+
   const totalPrice = useMemo(() => {
     const base = selectedServices.reduce((sum, s) => sum + s.price, 0);
     const expSupp = Object.values(experienceSelections).reduce(
       (sum, sel) => sum + (sel.priceSupplement || 0),
       0
     );
-    return base + expSupp;
-  }, [selectedServices, experienceSelections]);
+    const zoneSupp = Object.values(zoneSelections).reduce(
+      (sum, zones) => sum + zones.reduce((zSum, z) => zSum + (z.priceSupplement || 0), 0),
+      0
+    );
+    return base + expSupp + zoneSupp;
+  }, [selectedServices, experienceSelections, zoneSelections]);
 
   const totalDuration = useMemo(() => {
-    return selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0);
-  }, [selectedServices]);
+    const base = selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0);
+    const zoneDur = Object.values(zoneSelections).reduce(
+      (sum, zones) => sum + zones.reduce((zSum, z) => zSum + (z.durationSupplement || 0), 0),
+      0
+    );
+    return base + zoneDur;
+  }, [selectedServices, zoneSelections]);
 
   // Modals
   const [bookingModalVisible, setBookingModalVisible] = useState(false);
@@ -248,7 +346,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     if (noPref) {
       currentFree =
         getFreeStaffForInterval(
-          branchStaff,
+          eligibleBranchStaff,
           slot,
           totalDuration,
           selectedDate,
@@ -325,6 +423,15 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
 
   const goToStep2 = () => {
     if (selectedServices.length === 0) return;
+    // Se apenas 1 colaborador é elegível (ex: Experiência ou serviço restrito), pré-seleciona e bloqueia automaticamente
+    if (eligibleBranchStaff.length === 1) {
+      setSelectedStaff(eligibleBranchStaff[0]);
+      setIsNoPreference(false);
+      setSelectedTimeSlot('');
+      setCurrentStep(2);
+      return;
+    }
+
     // Aplica pré-seleção de especialista configurada no serviço (se ainda não houver escolha manual ou ao avançar)
     const serviceWithStaff = selectedServices.find(s => Boolean(s.defaultStaffId));
     if (serviceWithStaff?.defaultStaffId === 'no_preference') {
@@ -332,12 +439,15 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       setSelectedStaff(null);
       setSelectedTimeSlot('');
     } else if (serviceWithStaff?.defaultStaffId) {
-      const matched = branchStaff.find(m => m.id === serviceWithStaff.defaultStaffId);
+      const matched = eligibleBranchStaff.find(m => m.id === serviceWithStaff.defaultStaffId);
       if (matched) {
         setSelectedStaff(matched);
         setIsNoPreference(false);
         setSelectedTimeSlot('');
       }
+    } else if (selectedStaff && !eligibleBranchStaff.some(m => m.id === selectedStaff.id)) {
+      setSelectedStaff(null);
+      setSelectedTimeSlot('');
     }
     setCurrentStep(2);
   };
@@ -348,7 +458,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       return selectedStaff;
     }
     const freeList = getFreeStaffForInterval(
-      branchStaff,
+      eligibleBranchStaff,
       selectedTimeSlot,
       totalDuration,
       selectedDate,
@@ -356,7 +466,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       new Date(),
       isCoupleExperienceSelected
     );
-    return freeList[0] || branchStaff[0];
+    return freeList[0] || eligibleBranchStaff[0] || branchStaff[0];
   };
 
   const handleOpenCheckout = (staffTarget?: StaffMember | null, noPref?: boolean) => {
@@ -371,6 +481,13 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       const rCount = unchosenExp.experienceConfig?.restaurants?.length || 1;
       showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o respetivo menu.`);
       setActiveExpModalService(unchosenExp);
+      return;
+    }
+    const unchosenZone = selectedServices.find(
+      s => s.zoneConfig?.enabled && s.zoneConfig.zones.length > 0 && (!zoneSelections[s.id] || zoneSelections[s.id].length === 0)
+    );
+    if (unchosenZone) {
+      showNotice(`Para o serviço "${unchosenZone.name}", selecione primeiro a(s) zona(s) pretendida(s) abaixo do cartão.`);
       return;
     }
     const checkNoPref = noPref ?? isNoPreference;
@@ -417,9 +534,16 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     const expService = selectedServices.find(s => s.experienceConfig?.enabled);
     const expSelection = expService ? experienceSelections[expService.id] : undefined;
 
-    const bookingNotes = isNoPreference
-      ? `${notes ? notes + ' | ' : ''}(Sem preferência de profissional)`
-      : notes;
+    const zonesText = Object.entries(zoneSelections)
+      .filter(([, zs]) => zs.length > 0)
+      .map(([servId, zs]) => {
+        const sName = selectedServices.find(s => s.id === servId)?.name || 'Zonas';
+        return `📍 ${sName}: ${zs.map(z => z.name).join(', ')}`;
+      })
+      .join(' | ');
+
+    const noteParts = [notes?.trim(), zonesText, isNoPreference ? '(Sem preferência de profissional)' : ''].filter(Boolean);
+    const bookingNotes = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
 
     const created = await createAppointment(
       activeBranch,
@@ -642,6 +766,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                   availableExtras={compatibleExtras}
                   selectedExtras={selectedExtrasForThisCard}
                   onToggleExtra={handleToggleService}
+                  selectedZones={zoneSelections[service.id] || []}
+                  onToggleZone={handleToggleZone}
                   experienceSelection={experienceSelections[service.id]}
                   onOpenExperienceSelector={setActiveExpModalService}
                   onSelectExperienceSelection={sel =>
@@ -677,6 +803,13 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                   const rCount = unchosenExp.experienceConfig?.restaurants?.length || 1;
                   showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o seu menu antes de continuar.`);
                   setActiveExpModalService(unchosenExp);
+                  return;
+                }
+                const unchosenZone = selectedServices.find(
+                  s => s.zoneConfig?.enabled && s.zoneConfig.zones.length > 0 && (!zoneSelections[s.id] || zoneSelections[s.id].length === 0)
+                );
+                if (unchosenZone) {
+                  showNotice(`Para o serviço "${unchosenZone.name}", selecione primeiro a(s) zona(s) pretendida(s) na lista abaixo do cartão.`);
                   return;
                 }
                 goToStep2();
@@ -750,8 +883,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
               )}
             </View>
 
-            {/* Opção 1: Sem preferência (Abre o horário no próprio cartão, como os extras) */}
-            {(() => {
+            {/* Opção 1: Sem preferência (apenas quando há mais de 1 especialista elegível) */}
+            {eligibleBranchStaff.length > 1 && (() => {
               const isSlotAvailable = checkSlotAvailability(null, true, selectedTimeSlot);
               const hasSlots = hasAnyAvailableSlot(null, true);
 
@@ -785,7 +918,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                         onSelectTimeSlot={ts => setSelectedTimeSlot(ts)}
                         staffMember={null}
                         isNoPreference={true}
-                        branchStaff={branchStaff}
+                        branchStaff={eligibleBranchStaff}
                         appointments={appointments}
                         durationMinutes={totalDuration}
                         requiresPartnerAvailability={isCoupleExperienceSelected}
@@ -833,8 +966,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
               );
             })()}
 
-            {/* Opção 2..N: Membros da equipa (Abrem os horários no próprio cartão como os extras) */}
-            {branchStaff.map(s => {
+            {/* Opção 2..N: Membros elegíveis da equipa (filtrados por especialidade e restrições do serviço) */}
+            {eligibleBranchStaff.map(s => {
               const isSelected = !isNoPreference && selectedStaff?.id === s.id;
               const isSlotAvailable = checkSlotAvailability(s, false, selectedTimeSlot);
               const hasSlots = hasAnyAvailableSlot(s, false);
@@ -847,6 +980,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                   isSelected={isSelected}
                   selectedDate={selectedDate}
                   onSelect={() => {
+                    if (eligibleBranchStaff.length === 1) return;
                     if (isSelected) {
                       setSelectedStaff(null);
                       setSelectedTimeSlot('');
@@ -870,7 +1004,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                         onSelectTimeSlot={ts => setSelectedTimeSlot(ts)}
                         staffMember={s}
                         isNoPreference={false}
-                        branchStaff={branchStaff}
+                        branchStaff={eligibleBranchStaff}
                         appointments={appointments}
                         durationMinutes={totalDuration}
                         requiresPartnerAvailability={isCoupleExperienceSelected}

@@ -140,18 +140,33 @@ function MainScreen() {
 export default function App() {
   const [splashDone, setSplashDone] = useState(false);
 
-  if (!splashDone) {
-    return <SplashScreen onFinished={() => setSplashDone(true)} />;
-  }
-
   return (
     <AppProvider>
-      <MainScreen />
+      <View style={styles.appRoot}>
+        <MainScreen />
+        {!splashDone && (
+          <View style={styles.splashOverlay}>
+            <SplashScreen onFinished={() => setSplashDone(true)} />
+          </View>
+        )}
+      </View>
     </AppProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  appRoot: {
+    flex: 1,
+    backgroundColor: '#0D0D11',
+  },
+  splashOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9999,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#0D0D11',

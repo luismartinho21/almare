@@ -21,6 +21,8 @@ interface ServiceScheduleEditorProps {
   staffList?: StaffMember[];
   defaultStaffId?: string;
   onChangeDefaultStaffId?: (staffId: string | undefined) => void;
+  allowedStaffIds?: string[];
+  onChangeAllowedStaffIds?: (staffIds: string[] | undefined) => void;
 }
 
 const WEEKDAYS = [
@@ -41,6 +43,8 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
   staffList = [],
   defaultStaffId,
   onChangeDefaultStaffId,
+  allowedStaffIds,
+  onChangeAllowedStaffIds,
 }) => {
   const isDark = variant === 'dark';
   const enabled = Boolean(value?.enabled);
@@ -337,6 +341,66 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
               </Text>
             </View>
           ) : null}
+        </View>
+      )}
+
+      {/* Restrição de Especialistas Autorizados para este Serviço */}
+      {onChangeAllowedStaffIds && (
+        <View style={[styles.staffSection, { borderTopColor: isDark ? 'rgba(156,163,175,0.18)' : 'rgba(156,163,175,0.28)' }]}>
+          <Text style={[styles.sectionLabel, { color: subColor }]}>
+            🔒 QUEM PODE REALIZAR ESTE SERVIÇO?
+          </Text>
+          <Text style={[styles.hintText, { color: subColor }]}>
+            Escolha se qualquer especialista da área pode atender ou restrinja apenas a colaboradores específicos (ideal para Experiências e serviços técnicos):
+          </Text>
+          <View style={styles.pillsRow}>
+            <TouchableOpacity
+              style={[
+                styles.dayPill,
+                {
+                  backgroundColor: !allowedStaffIds || allowedStaffIds.length === 0 ? accentColor : chipBg,
+                  borderColor: !allowedStaffIds || allowedStaffIds.length === 0 ? accentColor : chipBorder,
+                },
+              ]}
+              onPress={() => onChangeAllowedStaffIds(undefined)}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.dayPillText, { color: !allowedStaffIds || allowedStaffIds.length === 0 ? '#111' : chipText }]}>
+                Qualquer especialista da área
+              </Text>
+            </TouchableOpacity>
+
+            {staffList.map(member => {
+              const isAllowed = Boolean(allowedStaffIds?.includes(member.id));
+              return (
+                <TouchableOpacity
+                  key={`allow-${member.id}`}
+                  style={[
+                    styles.dayPill,
+                    {
+                      backgroundColor: isAllowed ? accentColor : chipBg,
+                      borderColor: isAllowed ? accentColor : chipBorder,
+                    },
+                  ]}
+                  onPress={() => {
+                    const current = allowedStaffIds || [];
+                    const next = isAllowed
+                      ? current.filter(id => id !== member.id)
+                      : [...current, member.id];
+                    onChangeAllowedStaffIds(next.length > 0 ? next : undefined);
+                    if (next.length === 1 && onChangeDefaultStaffId) {
+                      onChangeDefaultStaffId(next[0]);
+                    }
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.dayPillText, { color: isAllowed ? '#111' : chipText }]}>
+                    {isAllowed ? '✓ ' : ''}{member.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       )}
 

@@ -366,24 +366,47 @@ export function getGestorNotifyClientWhatsAppUrl(
 }
 
 /**
- * Generates the luxury Concierge WhatsApp link for the gestor to request Experience payment validation (24h before)
+ * Generates the luxury Concierge WhatsApp link for the gestor to request Experience payment validation (NIB/IBAN or Entidade & Referência)
  */
 export function getGestorExperiencePaymentWhatsAppUrl(
   appointment: Appointment,
-  mbwayPhone?: string,
-  ibanNumber?: string
+  paymentData?: {
+    ibanNumber?: string;
+    nibNumber?: string;
+    multibancoEntity?: string;
+    multibancoReference?: string;
+    paymentHolder?: string;
+  }
 ): string {
   const cleanName = appointment.clientName.replace(' (Acompanhante • Exp. a 2)', '');
   const restName = appointment.experienceSelection?.restaurantName || 'restaurante parceiro';
   const menuName = appointment.experienceSelection?.menuName || 'menu selecionado';
   const datePT = formatDatePT(appointment.date);
-  const defaultPhone = appointment.branch === 'barber' ? '963 481 900' : '967 753 040';
-  const mbway = (mbwayPhone || defaultPhone).trim();
-  const ibanText = ibanNumber && ibanNumber.trim() ? ` ou Transferência Bancária (IBAN: ${ibanNumber.trim()})` : '';
   const priceVal = appointment.servicePrice > 0 ? `${appointment.servicePrice.toFixed(2)} €` : '190.00 €';
 
+  const detailsLines: string[] = [];
+  if (paymentData?.ibanNumber?.trim()) {
+    detailsLines.push(`• IBAN: ${paymentData.ibanNumber.trim()}`);
+  }
+  if (paymentData?.nibNumber?.trim()) {
+    detailsLines.push(`• NIB: ${paymentData.nibNumber.trim()}`);
+  }
+  if (paymentData?.multibancoEntity?.trim() && paymentData?.multibancoReference?.trim()) {
+    detailsLines.push(
+      `• Multibanco — Entidade: ${paymentData.multibancoEntity.trim()} | Referência: ${paymentData.multibancoReference.trim()}`
+    );
+  }
+  if (paymentData?.paymentHolder?.trim()) {
+    detailsLines.push(`• Titular: ${paymentData.paymentHolder.trim()}`);
+  }
+
+  const paymentBlock =
+    detailsLines.length > 0
+      ? `\n\nDados de Pagamento (${priceVal}):\n${detailsLines.join('\n')}`
+      : `\n\nValor da Experiência: ${priceVal} (por NIB/IBAN ou Entidade e Referência).`;
+
   const text = encodeURIComponent(
-    `Olá ${cleanName}! ✨ Estamos a ultimar todos os preparativos para a vossa Grand Romance Experience no dia ${datePT} às ${appointment.timeSlot} na Almare e a confirmar a vossa mesa privada no restaurante ${restName} (${menuName}).\n\nPara garantirmos a emissão do vosso voucher de jantar, pode validar o valor de ${priceVal} por MB WAY (${mbway})${ibanText} até 24h antes da experiência e enviar-nos a confirmação por aqui? Muito obrigado e até breve!`
+    `Olá ${cleanName}! ✨ Estamos a ultimar todos os preparativos para a vossa Grand Romance Experience no dia ${datePT} às ${appointment.timeSlot} na Almare e a confirmar a vossa mesa privada no restaurante ${restName} (${menuName}).\n\nA reserva encontra-se pendente de pagamento até 24h antes para emissão do voucher de jantar.${paymentBlock}\n\nAssim que efetuar o pagamento, pode indicar na app ou enviar-nos o comprovativo por aqui. Muito obrigado e até breve!`
   );
 
   const fullPhone = formatWhatsAppPhone(appointment.clientPhone);
