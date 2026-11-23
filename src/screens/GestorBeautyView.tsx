@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -14,14 +14,17 @@ import {
   Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { Service, StaffMember, ServiceExperienceConfig, ServiceScheduleConfig, ServiceZoneConfig } from '../types';
+import { Appointment, Service, StaffMember, ServiceExperienceConfig, ServiceScheduleConfig, ServiceZoneConfig } from '../types';
 import { Theme } from '../constants/theme';
 import {
   getGestorNotifyClientWhatsAppUrl,
   getGestorExperiencePaymentWhatsAppUrl,
+  getGestorNewBookingWhatsAppUrl,
 } from '../utils/reminderHelper';
 import { FinancialDashboard } from '../components/FinancialDashboard';
 import { ClientsDirectory } from '../components/ClientsDirectory';
+import { GestorBottomTabBar, GestorTabKey, getGestorTabMeta } from '../components/GestorBottomTabBar';
+import { GestorNewBookingBanner } from '../components/GestorNewBookingBanner';
 import { compressImageFile } from '../utils/imageHelper';
 import {
   ExperienceConfigSection,
@@ -41,9 +44,6 @@ const BEAUTY_AVATAR_PRESETS = [
   'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200',
 ];
 
-type GestorTab = 'management' | 'services' | 'staff' | 'clients';
-type ManagementSubTab = 'appointments' | 'finance';
-
 export const GestorBeautyView: React.FC = () => {
   const {
     appointments,
@@ -62,10 +62,14 @@ export const GestorBeautyView: React.FC = () => {
     renameCategory,
     deleteCategory,
     cloudConnected,
+    pendingGestorBookings,
+    dismissGestorBookingAlert,
+    markAllGestorBookingsSeen,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<GestorTab>('management');
-  const [managementSubTab, setManagementSubTab] = useState<ManagementSubTab>('appointments');
+  const [activeTab, setActiveTab] = useState<GestorTabKey>('agenda');
+  const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
+  const mainScrollRef = useRef<ScrollView>(null);
   const [dateFilter, setDateFilter] = useState<'today' | 'custom' | 'past' | 'future' | 'all'>('today');
   const [customDate, setCustomDate] = useState<string>(getTodayDateString());
   const [searchQuery, setSearchQuery] = useState('');
@@ -89,6 +93,11 @@ export const GestorBeautyView: React.FC = () => {
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
   const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
   const [allowedStaffIdsDraft, setAllowedStaffIdsDraft] = useState<string[] | undefined>(undefined);
+  const [blocksOppositeBranchDraft, setBlocksOppositeBranchDraft] = useState<boolean>(false);
+  const [requiresAllBranchStaffDraft, setRequiresAllBranchStaffDraft] = useState<boolean>(false);
+  const [additionalBlockedStaffIdsDraft, setAdditionalBlockedStaffIdsDraft] = useState<string[] | undefined>(undefined);
+  const [blockedServiceIdsDraft, setBlockedServiceIdsDraft] = useState<string[] | undefined>(undefined);
+  const [sharedResourceDraft, setSharedResourceDraft] = useState<string | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState<boolean>(false);
   const [expPersonalized, setExpPersonalized] = useState<boolean>(false);
   const [showInlineNewExtra, setShowInlineNewExtra] = useState(false);
@@ -292,6 +301,11 @@ export const GestorBeautyView: React.FC = () => {
     setScheduleConfigDraft(undefined);
     setDefaultStaffIdDraft(undefined);
     setAllowedStaffIdsDraft(undefined);
+    setBlocksOppositeBranchDraft(false);
+    setRequiresAllBranchStaffDraft(false);
+    setAdditionalBlockedStaffIdsDraft(undefined);
+    setBlockedServiceIdsDraft(undefined);
+    setSharedResourceDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -327,6 +341,15 @@ export const GestorBeautyView: React.FC = () => {
     );
     setDefaultStaffIdDraft(service.defaultStaffId || undefined);
     setAllowedStaffIdsDraft(service.allowedStaffIds ? [...service.allowedStaffIds] : undefined);
+    setBlocksOppositeBranchDraft(Boolean(service.blocksOppositeBranch));
+    setRequiresAllBranchStaffDraft(Boolean(service.requiresAllBranchStaff));
+    setAdditionalBlockedStaffIdsDraft(
+      service.additionalBlockedStaffIds ? [...service.additionalBlockedStaffIds] : undefined
+    );
+    setBlockedServiceIdsDraft(
+      service.blockedServiceIds ? [...service.blockedServiceIds] : undefined
+    );
+    setSharedResourceDraft(service.sharedResource || undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -393,6 +416,17 @@ export const GestorBeautyView: React.FC = () => {
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
         allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
+        blocksOppositeBranch: blocksOppositeBranchDraft || undefined,
+        requiresAllBranchStaff: requiresAllBranchStaffDraft || undefined,
+        additionalBlockedStaffIds:
+          additionalBlockedStaffIdsDraft && additionalBlockedStaffIdsDraft.length > 0
+            ? additionalBlockedStaffIdsDraft
+            : undefined,
+        blockedServiceIds:
+          blockedServiceIdsDraft && blockedServiceIdsDraft.length > 0
+            ? blockedServiceIdsDraft
+            : undefined,
+        sharedResource: sharedResourceDraft || undefined,
       });
     } else {
       await addService({
@@ -410,6 +444,17 @@ export const GestorBeautyView: React.FC = () => {
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
         allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
+        blocksOppositeBranch: blocksOppositeBranchDraft || undefined,
+        requiresAllBranchStaff: requiresAllBranchStaffDraft || undefined,
+        additionalBlockedStaffIds:
+          additionalBlockedStaffIdsDraft && additionalBlockedStaffIdsDraft.length > 0
+            ? additionalBlockedStaffIdsDraft
+            : undefined,
+        blockedServiceIds:
+          blockedServiceIdsDraft && blockedServiceIdsDraft.length > 0
+            ? blockedServiceIdsDraft
+            : undefined,
+        sharedResource: sharedResourceDraft || undefined,
       });
     }
 
@@ -658,103 +703,74 @@ export const GestorBeautyView: React.FC = () => {
     };
   }, [beautyAppointments]);
 
+  const pendingBeautyBookings = pendingGestorBookings.beauty;
+  const activeTabMeta = getGestorTabMeta(activeTab);
+
+  const handleOpenPendingBooking = (app: Appointment) => {
+    setActiveTab('agenda');
+    setSelectedStaffFilter('ALL');
+    setSearchQuery('');
+    if (app.date === todayStr) {
+      setDateFilter('today');
+    } else {
+      setDateFilter('custom');
+      setCustomDate(app.date);
+    }
+    setHighlightedAppointmentId(app.id);
+    dismissGestorBookingAlert('beauty', app.id);
+    mainScrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
+  const handleContactNewBookingWhatsApp = (app: Appointment) => {
+    Linking.openURL(getGestorNewBookingWhatsAppUrl(app));
+  };
+
+  const handleSelectBottomTab = (tab: GestorTabKey) => {
+    setActiveTab(tab);
+    mainScrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
   return (
     <View style={styles.container}>
-      {/* Dashboard Top Header */}
+      {/* Dashboard Top Header with Clear Active Section Indicator */}
       <View style={styles.header}>
         <View style={{ flex: 1, marginRight: 8 }}>
-          <Text style={styles.headerTitle}>PAINEL DE GESTÃO - BEAUTY</Text>
-          <Text style={styles.headerSub}>Almare Beauty Salon • Acesso Exclusivo Gestor</Text>
+          <View style={styles.headerEyebrowRow}>
+            <Text style={styles.headerEyebrow}>GESTOR BEAUTY</Text>
+            <View style={styles.headerPagePill}>
+              <Text style={styles.headerPagePillText}>{activeTabMeta.label.toUpperCase()}</Text>
+            </View>
+          </View>
+          <Text style={styles.headerTitle}>{activeTabMeta.headerTitle}</Text>
+          <Text style={styles.headerSub} numberOfLines={1}>
+            {activeTabMeta.headerSubtitle('beauty')}
+          </Text>
         </View>
         <View style={[styles.cloudBadge, cloudConnected ? styles.cloudBadgeConnected : styles.cloudBadgeLocal]}>
-          <Text style={styles.cloudBadgeText}>{cloudConnected ? '🟢 Nuvem Ativa' : '🟡 Modo Local'}</Text>
+          <Text style={styles.cloudBadgeText}>{cloudConnected ? '🟢 Nuvem' : '🟡 Local'}</Text>
         </View>
       </View>
 
-      {/* Main Section Navigation Bar: Gestão | Serviços | Colaboradores */}
-      <View style={styles.topTabBar}>
-        <TouchableOpacity
-          style={[styles.topTabBtn, activeTab === 'management' && styles.topTabBtnActive]}
-          onPress={() => setActiveTab('management')}
-        >
-          <Text
-            style={[
-              styles.topTabBtnText,
-              activeTab === 'management' && styles.topTabBtnTextActive,
-            ]}
-          >
-            Gestão
-          </Text>
-        </TouchableOpacity>
+      {/* Automatic In-App Reminder Banner for New Beauty Bookings */}
+      <GestorNewBookingBanner
+        branch="beauty"
+        pendingBookings={pendingBeautyBookings}
+        onOpenAppointment={handleOpenPendingBooking}
+        onContactWhatsApp={handleContactNewBookingWhatsApp}
+        onDismissOne={id => dismissGestorBookingAlert('beauty', id)}
+        onDismissAll={() => markAllGestorBookingsSeen('beauty')}
+      />
 
-        <TouchableOpacity
-          style={[styles.topTabBtn, activeTab === 'services' && styles.topTabBtnActive]}
-          onPress={() => setActiveTab('services')}
-        >
-          <Text
-            style={[
-              styles.topTabBtnText,
-              activeTab === 'services' && styles.topTabBtnTextActive,
-            ]}
-          >
-            Serviços
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.topTabBtn, activeTab === 'staff' && styles.topTabBtnActive]}
-          onPress={() => setActiveTab('staff')}
-        >
-          <Text
-            style={[
-              styles.topTabBtnText,
-              activeTab === 'staff' && styles.topTabBtnTextActive,
-            ]}
-          >
-            Colaboradores
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.topTabBtn, activeTab === 'clients' && styles.topTabBtnActive]}
-          onPress={() => setActiveTab('clients')}
-        >
-          <Text style={[styles.topTabBtnText, activeTab === 'clients' && styles.topTabBtnTextActive]}>
-            Clientes
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={mainScrollRef}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ============================================================ */}
-        {/* ABA SUPERIOR 1: GESTÃO (MARCAÇÕES & FINANÇAS) */}
+        {/* SECÇÃO 1: AGENDA & MARCAÇÕES */}
         {/* ============================================================ */}
-        {activeTab === 'management' && (
+        {activeTab === 'agenda' && (
           <View>
-            {/* Sub-abas: Marcações | Finanças */}
-            <View style={styles.subTabBar}>
-              <TouchableOpacity
-                style={[styles.subTabBtn, managementSubTab === 'appointments' && styles.subTabBtnActive]}
-                onPress={() => setManagementSubTab('appointments')}
-              >
-                <Text style={[styles.subTabBtnText, managementSubTab === 'appointments' && styles.subTabBtnTextActive]}>
-                  Marcações ({beautyAppointments.length})
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.subTabBtn, managementSubTab === 'finance' && styles.subTabBtnActive]}
-                onPress={() => setManagementSubTab('finance')}
-              >
-                <Text style={[styles.subTabBtnText, managementSubTab === 'finance' && styles.subTabBtnTextActive]}>
-                  Finanças
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* SUB-ABA: MARCAÇÕES */}
-            {managementSubTab === 'appointments' && (
-              <View>
             {/* KPI Stat Cards */}
             <View style={styles.statsGrid}>
               <View style={styles.statCard}>
@@ -971,11 +987,26 @@ export const GestorBeautyView: React.FC = () => {
                 </Text>
               </View>
             ) : (
-              beautyAppointments.map(app => (
-                <View key={app.id} style={styles.appCard}>
+              beautyAppointments.map(app => {
+                const isHighlighted =
+                  app.id === highlightedAppointmentId ||
+                  pendingBeautyBookings.some(p => p.id === app.id);
+
+                return (
+                <View
+                  key={app.id}
+                  style={[styles.appCard, isHighlighted && styles.appCardHighlighted]}
+                >
                   <View style={styles.appCardHeader}>
-                    <View style={styles.timeBadge}>
-                      <Text style={styles.timeBadgeText}>{app.timeSlot}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={styles.timeBadge}>
+                        <Text style={styles.timeBadgeText}>{app.timeSlot}</Text>
+                      </View>
+                      {isHighlighted && (
+                        <View style={styles.newAppBadge}>
+                          <Text style={styles.newAppBadgeText}>NOVA</Text>
+                        </View>
+                      )}
                     </View>
 
                     <View
@@ -1165,16 +1196,17 @@ export const GestorBeautyView: React.FC = () => {
                     )}
                   </View>
                 </View>
-              ))
-            )}
-              </View>
-            )}
-
-            {/* SUB-ABA: FINANÇAS */}
-            {managementSubTab === 'finance' && (
-              <FinancialDashboard initialBranch="beauty" variant="beauty" lockBranch={true} />
+                );
+              })
             )}
           </View>
+        )}
+
+        {/* ============================================================ */}
+        {/* SECÇÃO 2: FINANCEIRO */}
+        {/* ============================================================ */}
+        {activeTab === 'finance' && (
+          <FinancialDashboard initialBranch="beauty" variant="beauty" lockBranch={true} />
         )}
 
         {/* ============================================================ */}
@@ -1466,6 +1498,14 @@ export const GestorBeautyView: React.FC = () => {
           </View>
         )}
       </ScrollView>
+
+      {/* Fixed Mobile-First Bottom Tab Bar */}
+      <GestorBottomTabBar
+        branch="beauty"
+        activeTab={activeTab}
+        onSelectTab={handleSelectBottomTab}
+        pendingNewBookingsCount={pendingBeautyBookings.length}
+      />
 
       {/* Add / Edit Service Modal for Beauty */}
       <Modal
@@ -1768,10 +1808,23 @@ export const GestorBeautyView: React.FC = () => {
                 variant="light"
                 accentColor={Theme.colors.beauty.accent}
                 staffList={beautyStaff}
+                allStaffList={staff}
                 defaultStaffId={defaultStaffIdDraft}
                 onChangeDefaultStaffId={setDefaultStaffIdDraft}
                 allowedStaffIds={allowedStaffIdsDraft}
                 onChangeAllowedStaffIds={setAllowedStaffIdsDraft}
+                blocksOppositeBranch={blocksOppositeBranchDraft}
+                onChangeBlocksOppositeBranch={setBlocksOppositeBranchDraft}
+                requiresAllBranchStaff={requiresAllBranchStaffDraft}
+                onChangeRequiresAllBranchStaff={setRequiresAllBranchStaffDraft}
+                additionalBlockedStaffIds={additionalBlockedStaffIdsDraft}
+                onChangeAdditionalBlockedStaffIds={setAdditionalBlockedStaffIdsDraft}
+                allServicesList={services}
+                currentServiceId={editingService?.id}
+                blockedServiceIds={blockedServiceIdsDraft}
+                onChangeBlockedServiceIds={setBlockedServiceIdsDraft}
+                sharedResource={sharedResourceDraft}
+                onChangeSharedResource={setSharedResourceDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}
@@ -2400,6 +2453,49 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     color: '#FFF',
+  },
+  headerEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 3,
+  },
+  headerEyebrow: {
+    color: '#E9D5DD',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  headerPagePill: {
+    backgroundColor: 'rgba(212, 175, 55, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(243, 229, 171, 0.6)',
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 999,
+  },
+  headerPagePillText: {
+    color: '#F3E5AB',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  appCardHighlighted: {
+    borderColor: '#D4AF37',
+    borderWidth: 2,
+    backgroundColor: '#FFFDF5',
+  },
+  newAppBadge: {
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  newAppBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
   },
   headerTitle: {
     color: '#FBCFE8',

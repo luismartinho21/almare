@@ -233,6 +233,134 @@ export const isCoupleExperienceValidSlot = (slot: string): boolean => {
 };
 
 /**
+ * Verifica se um serviço bloqueia o mesmo horário no outro ramo (Dual / Experiência a 2).
+ */
+export const isServiceCrossBranchBlocking = (service: Service): boolean => {
+  if (service.blocksOppositeBranch === false) return false;
+  return Boolean(
+    service.blocksOppositeBranch ||
+      service.experienceConfig?.enabled ||
+      /\b(dual|romance|casal)\b/i.test(service.name)
+  );
+};
+
+/**
+ * Verifica se um serviço ocupa todos os colaboradores ativos do próprio ramo (ex: Gentleman & Junior).
+ */
+export const isServiceRequiresAllStaff = (service: Service): boolean => {
+  if (service.requiresAllBranchStaff === false) return false;
+  return Boolean(
+    service.requiresAllBranchStaff ||
+      /gentleman\s*(&|e|and)\s*junior|pai\s*(&|e|and)\s*filho/i.test(service.name)
+  );
+};
+
+/**
+ * Devolve o recurso/gabinete partilhado exigido por um serviço (ex: 'gabinete_beauty' para Pedicure e Estética Facial).
+ */
+export const getServiceSharedResource = (service: Service): string | undefined => {
+  if (service.sharedResource === 'none') return undefined;
+  if (service.sharedResource) return service.sharedResource;
+  if (service.branch === 'beauty') {
+    const catNorm = service.category
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (catNorm !== 'extras' && (catNorm.includes('pedicure') || catNorm.includes('estetica') || catNorm.includes('facial'))) {
+      return 'gabinete_beauty';
+    }
+  }
+  return undefined;
+};
+
+export const isAppointmentCrossBranchBlocking = (app: Appointment): boolean => {
+  return Boolean(
+    app.isExperiencePartnerSlot ||
+      app.experienceSelection ||
+      app.servicesList?.some(isServiceCrossBranchBlocking) ||
+      /\b(dual|romance|casal)\b/i.test(app.serviceName)
+  );
+};
+
+export const isAppointmentRequiresAllStaff = (app: Appointment): boolean => {
+  return Boolean(
+    app.servicesList?.some(isServiceRequiresAllStaff) ||
+      /gentleman\s*(&|e|and)\s*junior|pai\s*(&|e|and)\s*filho/i.test(app.serviceName)
+  );
+};
+
+export const getAppointmentSharedResources = (app: Appointment): string[] => {
+  if (app.servicesList && app.servicesList.length > 0) {
+    return Array.from(
+      new Set(app.servicesList.map(getServiceSharedResource).filter(Boolean) as string[])
+    );
+  }
+  if (app.branch === 'beauty' && /pedicure|est[eé]tica|facial/i.test(app.serviceName)) {
+    return ['gabinete_beauty'];
+  }
+  return [];
+};
+
+/**
+ * Devolve os IDs de colaboradores adicionais que também ficam bloqueados por este serviço.
+ */
+export const getServiceAdditionalBlockedStaffIds = (service: Service): string[] => {
+  return Array.isArray(service.additionalBlockedStaffIds)
+    ? service.additionalBlockedStaffIds.filter(Boolean)
+    : [];
+};
+
+/**
+ * Devolve todos os IDs de colaboradores adicionais bloqueados por uma marcação.
+ */
+export const getAppointmentAdditionalBlockedStaffIds = (app: Appointment): string[] => {
+  const directIds = Array.isArray(app.additionalBlockedStaffIds)
+    ? app.additionalBlockedStaffIds
+    : [];
+  const serviceIds = app.servicesList
+    ? app.servicesList.flatMap(getServiceAdditionalBlockedStaffIds)
+    : [];
+  return Array.from(new Set([...directIds, ...serviceIds].filter(Boolean)));
+};
+
+/**
+ * Devolve os IDs de outros serviços que este serviço bloqueia enquanto está a decorrer.
+ */
+export const getServiceBlockedServiceIds = (service: Service): string[] => {
+  return Array.isArray(service.blockedServiceIds)
+    ? service.blockedServiceIds.filter(Boolean)
+    : [];
+};
+
+/**
+ * Devolve todos os IDs de serviços presentes numa marcação.
+ */
+export const getAppointmentServiceIds = (app: Appointment): string[] => {
+  if (app.servicesList && app.servicesList.length > 0) {
+    return Array.from(new Set(app.servicesList.map(s => s.id).filter(Boolean)));
+  }
+  return app.serviceId ? [app.serviceId] : [];
+};
+
+/**
+ * Devolve todos os IDs de serviços bloqueados por uma marcação existente
+ * (combinando o registo na marcação, a lista de serviços da marcação e o catálogo atualizado).
+ */
+export const getAppointmentBlockedServiceIds = (
+  app: Appointment,
+  allServices: Service[] = []
+): string[] => {
+  const directIds = Array.isArray(app.blockedServiceIds) ? app.blockedServiceIds : [];
+  const listIds = app.servicesList ? app.servicesList.flatMap(getServiceBlockedServiceIds) : [];
+  const catalogById = new Map(allServices.map(s => [s.id, s]));
+  const catalogIds = getAppointmentServiceIds(app).flatMap(id => {
+    const found = catalogById.get(id);
+    return found ? getServiceBlockedServiceIds(found) : [];
+  });
+  return Array.from(new Set([...directIds, ...listIds, ...catalogIds].filter(Boolean)));
+};
+
+/**
  * Verifica se um profissional está totalmente disponível durante o intervalo contínuo
  * exigido pelo serviço acumulado [slotStart, slotStart + durationMinutes].
  * 
@@ -298,11 +426,11 @@ export const isStaffAvailableForInterval = (
     return false;
   }
 
-  // Verificar colisão com qualquer marcação existente (confirmada ou concluída)
+  // Verificar colisão com qualquer marcação existente (confirmada ou concluída),
+  // incluindo marcações que ocupam toda a equipa do ramo ou bloqueiam o ramo oposto (Dual / Casal)
   const hasConflict = appointments.some(app => {
     if (app.status === 'cancelled') return false;
     if (app.date !== date) return false;
-    if (app.staffId !== staff.id) return false;
 
     const appStart = timeToMinutes(app.timeSlot);
     const appDuration = Math.max(app.serviceDuration || 30, 15);
@@ -310,7 +438,14 @@ export const isStaffAvailableForInterval = (
 
     // Colisão ocorre se os dois intervalos se cruzam: [slotStart, slotEnd) ∩ [appStart, appEnd) ≠ ∅
     const overlaps = slotStart < appEnd && slotEnd > appStart;
-    return overlaps;
+    if (!overlaps) return false;
+
+    if (app.staffId === staff.id) return true;
+    if (getAppointmentAdditionalBlockedStaffIds(app).includes(staff.id)) return true;
+    if (app.branch === staff.branch && isAppointmentRequiresAllStaff(app)) return true;
+    if (app.branch !== staff.branch && isAppointmentCrossBranchBlocking(app)) return true;
+
+    return false;
   });
 
   return !hasConflict;
@@ -392,6 +527,9 @@ export const getOccupiedSlots = ({
   refDate = new Date(),
   requiresPartnerAvailability = false,
   oppositeBranchStaff = [],
+  allStaff,
+  selectedServices = [],
+  allServices = [],
 }: {
   date: string;
   durationMinutes: number;
@@ -402,6 +540,9 @@ export const getOccupiedSlots = ({
   refDate?: Date;
   requiresPartnerAvailability?: boolean;
   oppositeBranchStaff?: StaffMember[];
+  allStaff?: StaffMember[];
+  selectedServices?: Service[];
+  allServices?: Service[];
 }): Set<string> => {
   const occupiedSet = new Set<string>();
 
@@ -409,6 +550,26 @@ export const getOccupiedSlots = ({
     ALL_WORKING_SLOTS.forEach(slot => occupiedSet.add(slot));
     return occupiedSet;
   }
+
+  const needsOppositeLock =
+    requiresPartnerAvailability || selectedServices.some(isServiceCrossBranchBlocking);
+  const needsAllStaff = selectedServices.some(isServiceRequiresAllStaff);
+  const requiredResources = Array.from(
+    new Set(selectedServices.map(getServiceSharedResource).filter(Boolean) as string[])
+  );
+  const requiredAdditionalStaffIds = Array.from(
+    new Set(selectedServices.flatMap(getServiceAdditionalBlockedStaffIds))
+  );
+  const selectedServiceIds = new Set(selectedServices.map(s => s.id));
+  const selectedBlockedServiceIds = new Set(
+    selectedServices.flatMap(getServiceBlockedServiceIds)
+  );
+  const allKnownStaff = allStaff && allStaff.length > 0 ? allStaff : [...branchStaff, ...oppositeBranchStaff];
+  const requiredAdditionalStaff = requiredAdditionalStaffIds
+    .map(id => allKnownStaff.find(m => m.id === id))
+    .filter((m): m is StaffMember => Boolean(m));
+  const duration = Math.max(durationMinutes || 30, 15);
+  const activeBranchPool = branchStaff.filter(m => m.status !== 'inactive');
 
   ALL_WORKING_SLOTS.forEach(slot => {
     if (requiresPartnerAvailability && !isCoupleExperienceValidSlot(slot)) {
@@ -422,7 +583,77 @@ export const getOccupiedSlots = ({
       return;
     }
 
-    if (isNoPreference) {
+    const slotStart = timeToMinutes(slot);
+    const slotEnd = slotStart + duration;
+
+    // 1. Verificar se algum gabinete/recurso partilhado (ex: Gabinete Beauty) já está ocupado neste horário
+    if (requiredResources.length > 0) {
+      const resourceBusy = appointments.some(app => {
+        if (app.status === 'cancelled' || app.date !== date) return false;
+        const appStart = timeToMinutes(app.timeSlot);
+        const appEnd = appStart + Math.max(app.serviceDuration || 30, 15);
+        if (!(slotStart < appEnd && slotEnd > appStart)) return false;
+        const appResources = getAppointmentSharedResources(app);
+        return appResources.some(res => requiredResources.includes(res));
+      });
+      if (resourceBusy) {
+        occupiedSet.add(slot);
+        return;
+      }
+    }
+
+    // 1b. Verificar se existe conflito de serviços bloqueados em simultâneo (bidirecional):
+    // - Uma marcação existente bloqueia um dos serviços que o cliente quer marcar, OU
+    // - Um dos serviços que o cliente quer marcar bloqueia um serviço que já está a decorrer nesse horário
+    if (selectedServiceIds.size > 0) {
+      const hasBlockedServiceConflict = appointments.some(app => {
+        if (app.status === 'cancelled' || app.date !== date) return false;
+        const appStart = timeToMinutes(app.timeSlot);
+        const appEnd = appStart + Math.max(app.serviceDuration || 30, 15);
+        if (!(slotStart < appEnd && slotEnd > appStart)) return false;
+
+        const appBlocks = getAppointmentBlockedServiceIds(app, allServices);
+        if (appBlocks.some(id => selectedServiceIds.has(id))) {
+          return true;
+        }
+
+        if (selectedBlockedServiceIds.size > 0) {
+          const appServiceIds = getAppointmentServiceIds(app);
+          if (appServiceIds.some(id => selectedBlockedServiceIds.has(id))) {
+            return true;
+          }
+        }
+
+        return false;
+      });
+      if (hasBlockedServiceConflict) {
+        occupiedSet.add(slot);
+        return;
+      }
+    }
+
+    // 2. Se o serviço exige TODOS os colaboradores ativos do ramo (ex: Gentleman & Junior)
+    if (needsAllStaff) {
+      if (activeBranchPool.length === 0) {
+        occupiedSet.add(slot);
+        return;
+      }
+      const allFree = activeBranchPool.every(member =>
+        isStaffAvailableForInterval(
+          member,
+          slot,
+          durationMinutes,
+          date,
+          appointments,
+          refDate,
+          requiresPartnerAvailability
+        )
+      );
+      if (!allFree) {
+        occupiedSet.add(slot);
+        return;
+      }
+    } else if (isNoPreference) {
       // Sem preferência: ocupado se nenhum profissional estiver disponível para a duração acumulada
       const freeStaff = getFreeStaffForInterval(
         branchStaff,
@@ -468,8 +699,8 @@ export const getOccupiedSlots = ({
       }
     }
 
-    // Se for Experiência a 2, exige disponibilidade simultânea no ramo oposto
-    if (requiresPartnerAvailability) {
+    // 3. Se for Experiência a 2 ou Dual, exige disponibilidade simultânea no ramo oposto
+    if (needsOppositeLock) {
       const freeOpposite = getFreeStaffForInterval(
         oppositeBranchStaff,
         slot,
@@ -477,10 +708,31 @@ export const getOccupiedSlots = ({
         date,
         appointments,
         refDate,
-        true
+        requiresPartnerAvailability
       );
       if (freeOpposite.length === 0) {
         occupiedSet.add(slot);
+        return;
+      }
+    }
+
+    // 4. Se o serviço bloqueia colaboradores adicionais específicos (mesmo ramo ou ramo oposto),
+    // todos eles têm de estar disponíveis neste intervalo
+    if (requiredAdditionalStaff.length > 0) {
+      const allAdditionalFree = requiredAdditionalStaff.every(member =>
+        isStaffAvailableForInterval(
+          member,
+          slot,
+          durationMinutes,
+          date,
+          appointments,
+          refDate,
+          requiresPartnerAvailability
+        )
+      );
+      if (!allAdditionalFree) {
+        occupiedSet.add(slot);
+        return;
       }
     }
   });

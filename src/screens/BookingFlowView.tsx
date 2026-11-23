@@ -12,12 +12,15 @@ import { ExperienceSelectorModal } from '../components/ExperienceSelectorModal';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 import {
   getFreeStaffForInterval,
-  isStaffAvailableForInterval,
+  getOccupiedSlots,
   isSalonOpenDay,
   isCoupleExperienceOpenDay,
   isCoupleExperienceValidSlot,
   isDateAllowedForServices,
   isSlotAllowedForServices,
+  isServiceCrossBranchBlocking,
+  isServiceRequiresAllStaff,
+  getServiceSharedResource,
   getInitialBookingDateForServices,
   ALL_WORKING_SLOTS,
   getInitialBookingDate,
@@ -186,6 +189,14 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     return selectedServices.some(s => s.experienceConfig?.enabled);
   }, [selectedServices]);
 
+  const requiresAllBranchStaff = useMemo(() => {
+    return selectedServices.some(isServiceRequiresAllStaff);
+  }, [selectedServices]);
+
+  const requiresOppositeBranchLock = useMemo(() => {
+    return isCoupleExperienceSelected || selectedServices.some(isServiceCrossBranchBlocking);
+  }, [isCoupleExperienceSelected, selectedServices]);
+
   const [selectedStaff, setSelectedStaff] = useState<StaffMember | null>(null);
   const [isNoPreference, setIsNoPreference] = useState<boolean>(false);
 
@@ -331,7 +342,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     return sorted;
   }, [regularServices, effectiveCategory, sortMode, popularityById]);
 
-  // Check if a specific slot is available for a staff member or whole team (and opposite branch if Experience)
+  // Check if a specific slot is available for a staff member or whole team (considering gabinete, equipa completa e ramo oposto)
   const checkSlotAvailability = (targetStaff: StaffMember | null, noPref: boolean, slot: string): boolean => {
     if (!isSalonOpenDay(selectedDate) || !slot) return false;
     if (!isDateAllowedForServices(selectedDate, selectedServices) || !isSlotAllowedForServices(slot, selectedServices)) {
@@ -342,44 +353,23 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
         return false;
       }
     }
-    let currentFree = false;
-    if (noPref) {
-      currentFree =
-        getFreeStaffForInterval(
-          eligibleBranchStaff,
-          slot,
-          totalDuration,
-          selectedDate,
-          appointments,
-          new Date(),
-          isCoupleExperienceSelected
-        ).length > 0;
-    } else if (targetStaff) {
-      currentFree = isStaffAvailableForInterval(
-        targetStaff,
-        slot,
-        totalDuration,
-        selectedDate,
-        appointments,
-        new Date(),
-        isCoupleExperienceSelected
-      );
-    }
-    if (!currentFree) return false;
 
-    if (isCoupleExperienceSelected) {
-      const oppositeFree = getFreeStaffForInterval(
-        oppositeBranchStaff,
-        slot,
-        totalDuration,
-        selectedDate,
-        appointments,
-        new Date(),
-        true
-      );
-      return oppositeFree.length > 0;
-    }
-    return true;
+    const occupied = getOccupiedSlots({
+      date: selectedDate,
+      durationMinutes: totalDuration,
+      staffMember: targetStaff,
+      isNoPreference: noPref,
+      branchStaff: eligibleBranchStaff,
+      appointments,
+      refDate: new Date(),
+      requiresPartnerAvailability: isCoupleExperienceSelected,
+      oppositeBranchStaff,
+      allStaff: staff,
+      selectedServices,
+      allServices: services,
+    });
+
+    return !occupied.has(slot);
   };
 
   const getUnavailableSlotMessage = (targetStaff: StaffMember | null, noPref: boolean, slot: string): string => {
@@ -396,6 +386,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       if (!isCoupleExperienceValidSlot(slot)) {
         return 'A Grand Romance Experience apenas está disponível a partir das 18:00.';
       }
+    }
+    if (requiresOppositeBranchLock) {
       const oppositeFree = getFreeStaffForInterval(
         oppositeBranchStaff,
         slot,
@@ -403,13 +395,19 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
         selectedDate,
         appointments,
         new Date(),
-        true
+        isCoupleExperienceSelected
       );
       if (oppositeFree.length === 0) {
         return isBarber
           ? `Horário Feminino (Beauty) bloqueado/ocupado às ${slot}. Como a experiência é a 2, por favor escolha outro horário.`
           : `Horário Masculino (Barber) bloqueado/ocupado às ${slot}. Como a experiência é a 2, por favor escolha outro horário.`;
       }
+    }
+    if (requiresAllBranchStaff) {
+      return `Este serviço ocupa toda a equipa disponível em simultâneo, e nem todos os profissionais estão livres às ${slot}.`;
+    }
+    if (selectedServices.some(s => Boolean(getServiceSharedResource(s)))) {
+      return `O gabinete/sala necessária para este serviço já se encontra ocupada às ${slot}. Por favor escolha outro horário.`;
     }
     return 'O horário pretendido está indisponível ou já se encontra ocupado. Por favor escolha outra vaga.';
   };
@@ -923,7 +921,9 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                         durationMinutes={totalDuration}
                         requiresPartnerAvailability={isCoupleExperienceSelected}
                         oppositeBranchStaff={oppositeBranchStaff}
+                        allStaff={staff}
                         selectedServices={selectedServices}
+                        allServices={services}
                       />
 
                       {/* Proceed to checkout button */}
@@ -1009,7 +1009,9 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                         durationMinutes={totalDuration}
                         requiresPartnerAvailability={isCoupleExperienceSelected}
                         oppositeBranchStaff={oppositeBranchStaff}
+                        allStaff={staff}
                         selectedServices={selectedServices}
+                        allServices={services}
                       />
 
                       {/* Proceed to checkout button */}

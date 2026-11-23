@@ -39,7 +39,9 @@ interface TimeSlotPickerProps {
   durationMinutes?: number;
   requiresPartnerAvailability?: boolean;
   oppositeBranchStaff?: StaffMember[];
+  allStaff?: StaffMember[];
   selectedServices?: Service[];
+  allServices?: Service[];
 }
 
 export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
@@ -55,7 +57,9 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
   durationMinutes = 30,
   requiresPartnerAvailability = false,
   oppositeBranchStaff = [],
+  allStaff,
   selectedServices = [],
+  allServices = [],
 }) => {
   const isBarber = branch === 'barber';
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.accent;
@@ -150,6 +154,9 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
       refDate: currentTime,
       requiresPartnerAvailability,
       oppositeBranchStaff,
+      allStaff,
+      selectedServices,
+      allServices,
     });
   }, [
     selectedDate,
@@ -161,6 +168,9 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
     currentTime,
     requiresPartnerAvailability,
     oppositeBranchStaff,
+    allStaff,
+    selectedServices,
+    allServices,
   ]);
 
   // Apenas horários futuros e permitidos pelo serviço aparecem

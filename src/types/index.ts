@@ -76,6 +76,11 @@ export interface Service {
   scheduleConfig?: ServiceScheduleConfig; // Horários personalizados do serviço (semanal, mensal ou datas específicas)
   defaultStaffId?: string; // ID do especialista pré-selecionado ou 'no_preference' (omitido = cliente escolhe)
   allowedStaffIds?: string[]; // Lista de IDs de colaboradores autorizados (vazio/omitido = qualquer especialista da área)
+  blocksOppositeBranch?: boolean; // Bloqueia o mesmo horário no outro ramo (ex: Head Spa Dual, Grand Romance Experience)
+  requiresAllBranchStaff?: boolean; // Ocupa todos os colaboradores ativos do ramo neste horário (ex: Gentleman & Junior)
+  additionalBlockedStaffIds?: string[]; // IDs de colaboradores adicionais (mesmo ramo ou ramo oposto) que também ficam bloqueados neste horário
+  blockedServiceIds?: string[]; // IDs de outros serviços que NÃO podem ser marcados enquanto este serviço/experiência estiver a decorrer
+  sharedResource?: string; // Recurso/gabinete partilhado (ex: 'gabinete_beauty' para Pedicure e Estética Facial)
 }
 
 export interface StaffMember {
@@ -119,10 +124,13 @@ export interface Appointment {
   isExperiencePartnerSlot?: boolean; // Bloqueio automático do acompanhante no outro ramo
   staffId: string;
   staffName: string;
+  additionalBlockedStaffIds?: string[]; // Colaboradores adicionais bloqueados automaticamente neste horário
+  blockedServiceIds?: string[]; // IDs de serviços bloqueados enquanto esta marcação estiver a decorrer
   date: string; // YYYY-MM-DD
   timeSlot: string; // HH:MM
   status: AppointmentStatus;
   createdAt: string;
+  completedAt?: string; // ISO timestamp de quando foi marcada como concluída
   notes?: string;
   reminderEnabled?: boolean;
   reminderNotified?: boolean;
@@ -166,4 +174,7 @@ export interface BusinessConfig {
   multibancoEntity?: string;
   multibancoReference?: string;
   paymentHolder?: string;
+  financialResetAtAll?: string;
+  financialResetAtBarber?: string;
+  financialResetAtBeauty?: string;
 }

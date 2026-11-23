@@ -6,7 +6,7 @@ import {
   TextInput,
   StyleSheet,
 } from 'react-native';
-import { ServiceScheduleConfig, StaffMember } from '../types';
+import { Service, ServiceScheduleConfig, StaffMember } from '../types';
 import {
   ALL_WORKING_SLOTS,
   formatServiceScheduleSummary,
@@ -19,10 +19,23 @@ interface ServiceScheduleEditorProps {
   variant?: 'dark' | 'light';
   accentColor?: string;
   staffList?: StaffMember[];
+  allStaffList?: StaffMember[];
   defaultStaffId?: string;
   onChangeDefaultStaffId?: (staffId: string | undefined) => void;
   allowedStaffIds?: string[];
   onChangeAllowedStaffIds?: (staffIds: string[] | undefined) => void;
+  blocksOppositeBranch?: boolean;
+  onChangeBlocksOppositeBranch?: (val: boolean) => void;
+  requiresAllBranchStaff?: boolean;
+  onChangeRequiresAllBranchStaff?: (val: boolean) => void;
+  additionalBlockedStaffIds?: string[];
+  onChangeAdditionalBlockedStaffIds?: (staffIds: string[] | undefined) => void;
+  allServicesList?: Service[];
+  currentServiceId?: string;
+  blockedServiceIds?: string[];
+  onChangeBlockedServiceIds?: (serviceIds: string[] | undefined) => void;
+  sharedResource?: string;
+  onChangeSharedResource?: (val: string | undefined) => void;
 }
 
 const WEEKDAYS = [
@@ -41,10 +54,23 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
   variant = 'dark',
   accentColor = '#D4AF37',
   staffList = [],
+  allStaffList,
   defaultStaffId,
   onChangeDefaultStaffId,
   allowedStaffIds,
   onChangeAllowedStaffIds,
+  blocksOppositeBranch = false,
+  onChangeBlocksOppositeBranch,
+  requiresAllBranchStaff = false,
+  onChangeRequiresAllBranchStaff,
+  additionalBlockedStaffIds,
+  onChangeAdditionalBlockedStaffIds,
+  allServicesList = [],
+  currentServiceId,
+  blockedServiceIds,
+  onChangeBlockedServiceIds,
+  sharedResource,
+  onChangeSharedResource,
 }) => {
   const isDark = variant === 'dark';
   const enabled = Boolean(value?.enabled);
@@ -56,6 +82,24 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
 
   const [dateInput, setDateInput] = useState(() => getOffsetDateString(1));
   const [dateError, setDateError] = useState('');
+  const hasAnyExtraStaffBlocking = Boolean(
+    blocksOppositeBranch ||
+      requiresAllBranchStaff ||
+      (additionalBlockedStaffIds && additionalBlockedStaffIds.length > 0)
+  );
+  const [extraStaffExpanded, setExtraStaffExpanded] = useState(hasAnyExtraStaffBlocking);
+  const showExtraStaffOptions = extraStaffExpanded || hasAnyExtraStaffBlocking;
+  const selectableAdditionalStaff = (allStaffList && allStaffList.length > 0 ? allStaffList : staffList).filter(
+    m => m.status !== 'inactive'
+  );
+  const hasAnyBlockedServices = Boolean(
+    blockedServiceIds && blockedServiceIds.length > 0
+  );
+  const [blockedServicesExpanded, setBlockedServicesExpanded] = useState(hasAnyBlockedServices);
+  const showBlockedServicesOptions = blockedServicesExpanded || hasAnyBlockedServices;
+  const selectableBlockedServices = allServicesList.filter(
+    s => s.id !== currentServiceId && s.category.toLowerCase() !== 'extras'
+  );
 
   const update = (patch: Partial<ServiceScheduleConfig>) => {
     onChange({
@@ -433,6 +477,257 @@ export const ServiceScheduleEditor: React.FC<ServiceScheduleEditorProps> = ({
               </View>
             );
           })()}
+        </View>
+      )}
+
+      {/* Pergunta direta: Este serviço ocupa/bloqueia mais algum funcionário? */}
+      {(onChangeBlocksOppositeBranch ||
+        onChangeRequiresAllBranchStaff ||
+        onChangeAdditionalBlockedStaffIds ||
+        onChangeSharedResource) && (
+        <View style={[styles.staffSection, { borderTopColor: isDark ? 'rgba(156,163,175,0.18)' : 'rgba(156,163,175,0.28)' }]}>
+          <Text style={[styles.sectionLabel, { color: subColor }]}>
+            🛡️ ESTE SERVIÇO BLOQUEIA MAIS ALGUM FUNCIONÁRIO?
+          </Text>
+          <Text style={[styles.hintText, { color: subColor }]}>
+            Indique se este serviço ocupa simultaneamente mais profissionais (ex.: 1 de cada ramo no Experience, os 2 barbeiros/esteticistas, ou colegas específicos):
+          </Text>
+
+          {(onChangeBlocksOppositeBranch ||
+            onChangeRequiresAllBranchStaff ||
+            onChangeAdditionalBlockedStaffIds) && (
+            <View style={styles.modeRow}>
+              <TouchableOpacity
+                style={[
+                  styles.modeBtn,
+                  {
+                    backgroundColor: !showExtraStaffOptions ? accentColor : chipBg,
+                    borderColor: !showExtraStaffOptions ? accentColor : chipBorder,
+                  },
+                ]}
+                onPress={() => {
+                  setExtraStaffExpanded(false);
+                  onChangeBlocksOppositeBranch?.(false);
+                  onChangeRequiresAllBranchStaff?.(false);
+                  onChangeAdditionalBlockedStaffIds?.(undefined);
+                }}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.modeBtnText, { color: !showExtraStaffOptions ? '#111' : chipText }]}>
+                  Não (Só 1)
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.modeBtn,
+                  {
+                    backgroundColor: showExtraStaffOptions ? accentColor : chipBg,
+                    borderColor: showExtraStaffOptions ? accentColor : chipBorder,
+                  },
+                ]}
+                onPress={() => setExtraStaffExpanded(true)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.modeBtnText, { color: showExtraStaffOptions ? '#111' : chipText }]}>
+                  Sim (Bloqueia mais)
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {showExtraStaffOptions && (
+            <View style={[styles.subBlock, { marginTop: 10 }]}>
+              <Text style={[styles.hintText, { color: subColor }]}>
+                Regras rápidas de equipa / ramo:
+              </Text>
+              <View style={styles.pillsRow}>
+                {onChangeBlocksOppositeBranch && (
+                  <TouchableOpacity
+                    style={[
+                      styles.dayPill,
+                      {
+                        backgroundColor: blocksOppositeBranch ? accentColor : chipBg,
+                        borderColor: blocksOppositeBranch ? accentColor : chipBorder,
+                      },
+                    ]}
+                    onPress={() => onChangeBlocksOppositeBranch(!blocksOppositeBranch)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.dayPillText, { color: blocksOppositeBranch ? '#111' : chipText }]}>
+                      {blocksOppositeBranch ? '✓ ' : ''}🤝 1 de cada lado (Barber + Beauty)
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                {onChangeRequiresAllBranchStaff && (
+                  <TouchableOpacity
+                    style={[
+                      styles.dayPill,
+                      {
+                        backgroundColor: requiresAllBranchStaff ? accentColor : chipBg,
+                        borderColor: requiresAllBranchStaff ? accentColor : chipBorder,
+                      },
+                    ]}
+                    onPress={() => onChangeRequiresAllBranchStaff(!requiresAllBranchStaff)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.dayPillText, { color: requiresAllBranchStaff ? '#111' : chipText }]}>
+                      {requiresAllBranchStaff ? '✓ ' : ''}👥 Os 2 / equipa do mesmo ramo
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {onChangeAdditionalBlockedStaffIds && selectableAdditionalStaff.length > 0 && (
+                <View style={{ marginTop: 10 }}>
+                  <Text style={[styles.hintText, { color: subColor }]}>
+                    Ou selecione funcionário(s) específico(s) adicionais a bloquear automaticamente:
+                  </Text>
+                  <View style={styles.pillsRow}>
+                    {selectableAdditionalStaff.map(member => {
+                      const currentIds = additionalBlockedStaffIds || [];
+                      const isBlocked = currentIds.includes(member.id);
+                      const branchTag = member.branch === 'barber' ? 'Barber' : 'Beauty';
+                      return (
+                        <TouchableOpacity
+                          key={`extra-block-${member.id}`}
+                          style={[
+                            styles.dayPill,
+                            {
+                              backgroundColor: isBlocked ? accentColor : chipBg,
+                              borderColor: isBlocked ? accentColor : chipBorder,
+                            },
+                          ]}
+                          onPress={() => {
+                            const next = isBlocked
+                              ? currentIds.filter(id => id !== member.id)
+                              : [...currentIds, member.id];
+                            onChangeAdditionalBlockedStaffIds(next.length > 0 ? next : undefined);
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={[styles.dayPillText, { color: isBlocked ? '#111' : chipText }]}>
+                            {isBlocked ? '✓ ' : '+ '}{member.name} ({branchTag})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
+
+          {onChangeSharedResource && (
+            <View style={{ marginTop: 10 }}>
+              <TouchableOpacity
+                style={[
+                  styles.dayPill,
+                  {
+                    alignSelf: 'flex-start',
+                    backgroundColor: sharedResource === 'gabinete_beauty' ? accentColor : chipBg,
+                    borderColor: sharedResource === 'gabinete_beauty' ? accentColor : chipBorder,
+                  },
+                ]}
+                onPress={() =>
+                  onChangeSharedResource(sharedResource === 'gabinete_beauty' ? undefined : 'gabinete_beauty')
+                }
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.dayPillText, { color: sharedResource === 'gabinete_beauty' ? '#111' : chipText }]}>
+                  {sharedResource === 'gabinete_beauty' ? '✓ ' : ''}🚪 Usa Gabinete Beauty (Pedicure / Facial)
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      )}
+
+      {/* Pergunta direta: Este serviço bloqueia outros serviços enquanto está a decorrer? */}
+      {onChangeBlockedServiceIds && selectableBlockedServices.length > 0 && (
+        <View style={[styles.staffSection, { borderTopColor: isDark ? 'rgba(156,163,175,0.18)' : 'rgba(156,163,175,0.28)' }]}>
+          <Text style={[styles.sectionLabel, { color: subColor }]}>
+            🚫 BLOQUEIA OUTROS SERVIÇOS EM SIMULTÂNEO?
+          </Text>
+          <Text style={[styles.hintText, { color: subColor }]}>
+            Selecione os serviços que NÃO podem ser marcados ao mesmo tempo enquanto este serviço/experiência estiver a decorrer:
+          </Text>
+
+          <View style={styles.modeRow}>
+            <TouchableOpacity
+              style={[
+                styles.modeBtn,
+                {
+                  backgroundColor: !showBlockedServicesOptions ? accentColor : chipBg,
+                  borderColor: !showBlockedServicesOptions ? accentColor : chipBorder,
+                },
+              ]}
+              onPress={() => {
+                setBlockedServicesExpanded(false);
+                onChangeBlockedServiceIds(undefined);
+              }}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.modeBtnText, { color: !showBlockedServicesOptions ? '#111' : chipText }]}>
+                Não
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.modeBtn,
+                {
+                  backgroundColor: showBlockedServicesOptions ? accentColor : chipBg,
+                  borderColor: showBlockedServicesOptions ? accentColor : chipBorder,
+                },
+              ]}
+              onPress={() => setBlockedServicesExpanded(true)}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.modeBtnText, { color: showBlockedServicesOptions ? '#111' : chipText }]}>
+                Sim (Bloquear serviços)
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {showBlockedServicesOptions && (
+            <View style={[styles.subBlock, { marginTop: 10 }]}>
+              <Text style={[styles.hintText, { color: subColor }]}>
+                Toque nos serviços que ficam bloqueados durante este horário (Barber e/ou Beauty):
+              </Text>
+              <View style={styles.pillsRow}>
+                {selectableBlockedServices.map(serv => {
+                  const currentIds = blockedServiceIds || [];
+                  const isBlocked = currentIds.includes(serv.id);
+                  const branchTag = serv.branch === 'barber' ? 'Barber' : 'Beauty';
+                  return (
+                    <TouchableOpacity
+                      key={`block-serv-${serv.id}`}
+                      style={[
+                        styles.dayPill,
+                        {
+                          backgroundColor: isBlocked ? accentColor : chipBg,
+                          borderColor: isBlocked ? accentColor : chipBorder,
+                        },
+                      ]}
+                      onPress={() => {
+                        const next = isBlocked
+                          ? currentIds.filter(id => id !== serv.id)
+                          : [...currentIds, serv.id];
+                        onChangeBlockedServiceIds(next.length > 0 ? next : undefined);
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.dayPillText, { color: isBlocked ? '#111' : chipText }]}>
+                        {isBlocked ? '🚫 ' : '+ '}{serv.name} ({branchTag})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </View>
       )}
     </View>

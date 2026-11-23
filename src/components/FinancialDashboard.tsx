@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   TextInput,
+  Modal,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { SalonBranch } from '../types';
@@ -13,6 +14,23 @@ import { getTodayDateString, getOffsetDateString } from '../utils/scheduleHelper
 
 export type RevenuePeriodFilter = 'all' | 'today' | 'week' | 'month';
 export type RevenueBranchFilter = 'all' | 'barber' | 'beauty';
+
+const parseTimestampMs = (iso?: string): number | null => {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : null;
+};
+
+const formatResetDatePt = (iso: string): string => {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} às ${hh}:${min}`;
+};
 
 interface FinancialDashboardProps {
   initialBranch?: RevenueBranchFilter;
@@ -25,28 +43,121 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
   variant = 'dark',
   lockBranch = false,
 }) => {
-  const { appointments } = useApp();
+  const { appointments, config, resetFinances } = useApp();
 
-  const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriodFilter>('all');
+  const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriodFilter>('month');
   const [revenueBranch, setRevenueBranch] = useState<RevenueBranchFilter>(initialBranch);
   const [revenueSearch, setRevenueSearch] = useState<string>('');
+  const [resetModalVisible, setResetModalVisible] = useState<boolean>(false);
+  const [isResetting, setIsResetting] = useState<boolean>(false);
 
   // When branch is locked, force to initialBranch
   const activeBranch = lockBranch ? initialBranch : revenueBranch;
 
   const isBeauty = variant === 'beauty';
   const todayStr = useMemo(() => getTodayDateString(), []);
+  const currentMonthStr = useMemo(() => todayStr.substring(0, 7), [todayStr]); // YYYY-MM
 
-  // 1. All completed appointments across the salon
+  // Active manual reset label for the currently viewed branch/scope (only if within current month)
+  const activeManualResetIso = useMemo(() => {
+    const candidates: (string | undefined)[] =
+      activeBranch === 'barber'
+        ? [config.financialResetAtAll, config.financialResetAtBarber]
+        : activeBranch === 'beauty'
+        ? [config.financialResetAtAll, config.financialResetAtBeauty]
+        : [config.financialResetAtAll];
+
+    let latestIso: string | null = null;
+    let latestMs = -1;
+
+    for (const c of candidates) {
+      const ms = parseTimestampMs(c);
+      if (ms !== null && c) {
+        const d = new Date(ms);
+        const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        if (ym === currentMonthStr && ms > latestMs) {
+          latestMs = ms;
+          latestIso = c;
+        }
+      }
+    }
+    return latestIso;
+  }, [
+    activeBranch,
+    config.financialResetAtAll,
+    config.financialResetAtBarber,
+    config.financialResetAtBeauty,
+    currentMonthStr,
+  ]);
+
+  // 1. All completed appointments in the active monthly cycle (auto-resets on the 1st of every month + respects manual resets)
   const allCompletedAppointments = useMemo(() => {
+    const allResetMs = parseTimestampMs(config.financialResetAtAll);
+    const barberResetMs = parseTimestampMs(config.financialResetAtBarber);
+    const beautyResetMs = parseTimestampMs(config.financialResetAtBeauty);
+
     return appointments
-      .filter(a => a.status === 'completed')
+      .filter(a => {
+        if (a.status !== 'completed') return false;
+
+        // Automatic monthly reset at the start of each month (day 1)
+        if (!a.date || !a.date.startsWith(currentMonthStr)) return false;
+
+        // Manual reset cutoff for this branch
+        const branchSpecificMs = a.branch === 'barber' ? barberResetMs : beautyResetMs;
+        const effectiveResetMs =
+          allResetMs !== null && branchSpecificMs !== null
+            ? Math.max(allResetMs, branchSpecificMs)
+            : allResetMs ?? branchSpecificMs;
+
+        if (effectiveResetMs !== null) {
+          const appCompletedMs =
+            parseTimestampMs(a.completedAt) ??
+            parseTimestampMs(a.createdAt) ??
+            parseTimestampMs(`${a.date}T${a.timeSlot || '00:00'}`) ??
+            0;
+          if (appCompletedMs <= effectiveResetMs) {
+            return false;
+          }
+        }
+
+        return true;
+      })
       .sort((a, b) => {
         const timeA = new Date(`${a.date}T${a.timeSlot || '00:00'}`).getTime();
         const timeB = new Date(`${b.date}T${b.timeSlot || '00:00'}`).getTime();
         return timeB - timeA;
       });
-  }, [appointments]);
+  }, [
+    appointments,
+    currentMonthStr,
+    config.financialResetAtAll,
+    config.financialResetAtBarber,
+    config.financialResetAtBeauty,
+  ]);
+
+  const activeBranchCycleCount = useMemo(() => {
+    if (activeBranch === 'all') return allCompletedAppointments.length;
+    return allCompletedAppointments.filter(a => a.branch === activeBranch).length;
+  }, [allCompletedAppointments, activeBranch]);
+
+  const handleConfirmReset = async () => {
+    if (isResetting) return;
+    setIsResetting(true);
+    try {
+      await resetFinances(activeBranch);
+      setResetModalVisible(false);
+    } finally {
+      setIsResetting(false);
+    }
+  };
+
+  const resetScopeLabel =
+    activeBranch === 'barber'
+      ? 'Almare Barber'
+      : activeBranch === 'beauty'
+      ? 'Almare Beauty'
+      : 'Todos os Salões (Barber + Beauty)';
 
   // 2. Filtered completed appointments based on period, branch, and search query
   const filteredCompletedAppointments = useMemo(() => {
@@ -150,13 +261,24 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Live Sync Real-time Banner */}
+      {/* Live Sync Real-time Banner + Reset Controls */}
       <View style={[styles.liveSyncBanner, isBeauty && styles.liveSyncBannerBeauty]}>
-        <View style={styles.liveSyncHeader}>
-          <View style={[styles.liveDot, isBeauty && { backgroundColor: '#059669' }]} />
-          <Text style={[styles.liveSyncTitle, isBeauty && { color: '#047857' }]}>
-            SINCRONIZAÇÃO FINANCEIRA EM TEMPO REAL
-          </Text>
+        <View style={styles.liveSyncTopRow}>
+          <View style={styles.liveSyncHeader}>
+            <View style={[styles.liveDot, isBeauty && { backgroundColor: '#059669' }]} />
+            <Text style={[styles.liveSyncTitle, isBeauty && { color: '#047857' }]}>
+              SINCRONIZAÇÃO FINANCEIRA EM TEMPO REAL
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.resetButton, isBeauty && styles.resetButtonBeauty]}
+            onPress={() => setResetModalVisible(true)}
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.resetButtonText, isBeauty && styles.resetButtonTextBeauty]}>
+              ↺ Repor Finanças
+            </Text>
+          </TouchableOpacity>
         </View>
         <Text style={[styles.liveSyncSub, isBeauty && { color: '#065F46' }]}>
           {lockBranch
@@ -164,9 +286,15 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
             : 'Toda a marcação marcada como '}
           <Text style={{ color: isBeauty ? '#047857' : '#10B981', fontWeight: '800' }}>Concluída</Text>
           {lockBranch
-            ? ' pelo gestor é imediatamente creditada e registada nesta receita financeira.'
-            : ' pelo gestor é automaticamente creditada e registada nesta receita.'}
+            ? ' pelo gestor é imediatamente creditada nesta receita. '
+            : ' pelo gestor é automaticamente creditada nesta receita. '}
+          <Text style={{ fontWeight: '700' }}>Reposição automática no dia 1 de cada mês.</Text>
         </Text>
+        {activeManualResetIso ? (
+          <Text style={[styles.resetInfoNote, isBeauty && { color: '#047857' }]}>
+            Última reposição manual ({resetScopeLabel}): {formatResetDatePt(activeManualResetIso)}
+          </Text>
+        ) : null}
       </View>
 
       {/* 4 Main Financial KPI Cards */}
@@ -261,10 +389,9 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
         <View style={styles.filterPillsRow}>
           {(
             [
-              { id: 'all', label: `Histórico (${allCompletedAppointments.length})` },
+              { id: 'month', label: `Mês Atual (${activeBranchCycleCount})` },
               { id: 'today', label: 'Hoje' },
               { id: 'week', label: 'Últimos 7 Dias' },
-              { id: 'month', label: 'Este Mês' },
             ] as { id: RevenuePeriodFilter; label: string }[]
           ).map(p => (
             <TouchableOpacity
@@ -507,6 +634,55 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
           ))
         )}
       </View>
+
+      {/* Confirmation Modal for Financial Reset */}
+      <Modal
+        visible={resetModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !isResetting && setResetModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, isBeauty && styles.modalCardBeauty]}>
+            <Text style={[styles.modalTitle, isBeauty && { color: '#111827' }]}>
+              Repor Finanças
+            </Text>
+            <Text style={[styles.modalSubtitle, isBeauty && { color: '#4B5563' }]}>
+              Tem a certeza que pretende repor os valores financeiros de{' '}
+              <Text style={{ fontWeight: '800', color: isBeauty ? '#996515' : '#E2B755' }}>
+                {resetScopeLabel}
+              </Text>
+              ?
+            </Text>
+            <Text style={[styles.modalNote, isBeauty && { color: '#6B7280' }]}>
+              • A faturação (total, hoje, mês e entradas listadas) recomeça em 0,00 €.{'\n'}
+              • As marcações na agenda e o histórico de clientes permanecem intactos.{'\n'}
+              • As finanças também são repostas automaticamente no início de cada mês (dia 1).
+            </Text>
+
+            <View style={styles.modalActionsRow}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, isBeauty && styles.modalCancelBtnBeauty]}
+                onPress={() => setResetModalVisible(false)}
+                disabled={isResetting}
+              >
+                <Text style={[styles.modalCancelText, isBeauty && { color: '#374151' }]}>
+                  Cancelar
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalConfirmBtn, isResetting && { opacity: 0.6 }]}
+                onPress={handleConfirmReset}
+                disabled={isResetting}
+              >
+                <Text style={styles.modalConfirmText}>
+                  {isResetting ? 'A repor...' : 'Confirmar Reposição'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -527,11 +703,116 @@ const styles = StyleSheet.create({
     backgroundColor: '#ECFDF5',
     borderColor: '#A7F3D0',
   },
+  liveSyncTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 6,
+  },
   liveSyncHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 6,
     gap: 8,
+    flexShrink: 1,
+  },
+  resetButton: {
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  resetButtonBeauty: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
+  resetButtonText: {
+    color: '#FCA5A5',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  resetButtonTextBeauty: {
+    color: '#B91C1C',
+  },
+  resetInfoNote: {
+    fontSize: 11,
+    color: '#6EE7B7',
+    marginTop: 6,
+    fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: '#18181C',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#2E2E38',
+  },
+  modalCardBeauty: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FCE7F3',
+  },
+  modalTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    marginBottom: 8,
+  },
+  modalSubtitle: {
+    color: '#D1D5DB',
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 10,
+  },
+  modalNote: {
+    color: '#9CA3AF',
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 18,
+  },
+  modalActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  modalCancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#27272F',
+    borderWidth: 1,
+    borderColor: '#3A3A46',
+  },
+  modalCancelBtnBeauty: {
+    backgroundColor: '#F3F4F6',
+    borderColor: '#D1D5DB',
+  },
+  modalCancelText: {
+    color: '#E5E7EB',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modalConfirmBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#DC2626',
+  },
+  modalConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   liveDot: {
     width: 8,

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -14,14 +14,17 @@ import {
   Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { StaffMember, Service, ServiceExperienceConfig, ServiceScheduleConfig, ServiceZoneConfig } from '../types';
+import { Appointment, StaffMember, Service, ServiceExperienceConfig, ServiceScheduleConfig, ServiceZoneConfig } from '../types';
 import { Theme } from '../constants/theme';
 import {
   getGestorNotifyClientWhatsAppUrl,
   getGestorExperiencePaymentWhatsAppUrl,
+  getGestorNewBookingWhatsAppUrl,
 } from '../utils/reminderHelper';
 import { FinancialDashboard } from '../components/FinancialDashboard';
 import { ClientsDirectory } from '../components/ClientsDirectory';
+import { GestorBottomTabBar, GestorTabKey, getGestorTabMeta } from '../components/GestorBottomTabBar';
+import { GestorNewBookingBanner } from '../components/GestorNewBookingBanner';
 import { compressImageFile } from '../utils/imageHelper';
 import {
   ExperienceConfigSection,
@@ -31,9 +34,6 @@ import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
 import { ZoneConfigSection } from '../components/ZoneConfigSection';
 import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
-
-type GestorTab = 'management' | 'services' | 'staff' | 'clients';
-type ManagementSubTab = 'appointments' | 'finance';
 
 const DEFAULT_BARBER_AVATAR = 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=200';
 const BARBER_AVATAR_PRESETS = [
@@ -63,10 +63,14 @@ export const GestorBarberView: React.FC = () => {
     renameCategory,
     deleteCategory,
     cloudConnected,
+    pendingGestorBookings,
+    dismissGestorBookingAlert,
+    markAllGestorBookingsSeen,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<GestorTab>('management');
-  const [managementSubTab, setManagementSubTab] = useState<ManagementSubTab>('appointments');
+  const [activeTab, setActiveTab] = useState<GestorTabKey>('agenda');
+  const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
+  const mainScrollRef = useRef<ScrollView>(null);
   const [dateFilter, setDateFilter] = useState<'today' | 'custom' | 'past' | 'future' | 'all'>('today');
   const [customDate, setCustomDate] = useState<string>(getTodayDateString());
   const [searchQuery, setSearchQuery] = useState('');
@@ -90,6 +94,11 @@ export const GestorBarberView: React.FC = () => {
   const [scheduleConfigDraft, setScheduleConfigDraft] = useState<ServiceScheduleConfig | undefined>(undefined);
   const [defaultStaffIdDraft, setDefaultStaffIdDraft] = useState<string | undefined>(undefined);
   const [allowedStaffIdsDraft, setAllowedStaffIdsDraft] = useState<string[] | undefined>(undefined);
+  const [blocksOppositeBranchDraft, setBlocksOppositeBranchDraft] = useState<boolean>(false);
+  const [requiresAllBranchStaffDraft, setRequiresAllBranchStaffDraft] = useState<boolean>(false);
+  const [additionalBlockedStaffIdsDraft, setAdditionalBlockedStaffIdsDraft] = useState<string[] | undefined>(undefined);
+  const [blockedServiceIdsDraft, setBlockedServiceIdsDraft] = useState<string[] | undefined>(undefined);
+  const [sharedResourceDraft, setSharedResourceDraft] = useState<string | undefined>(undefined);
   const [expEditorVisible, setExpEditorVisible] = useState<boolean>(false);
   const [expPersonalized, setExpPersonalized] = useState<boolean>(false);
   const [showInlineNewExtra, setShowInlineNewExtra] = useState(false);
@@ -516,6 +525,11 @@ export const GestorBarberView: React.FC = () => {
     setScheduleConfigDraft(undefined);
     setDefaultStaffIdDraft(undefined);
     setAllowedStaffIdsDraft(undefined);
+    setBlocksOppositeBranchDraft(false);
+    setRequiresAllBranchStaffDraft(false);
+    setAdditionalBlockedStaffIdsDraft(undefined);
+    setBlockedServiceIdsDraft(undefined);
+    setSharedResourceDraft(undefined);
     setExpPersonalized(false);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -551,6 +565,15 @@ export const GestorBarberView: React.FC = () => {
     );
     setDefaultStaffIdDraft(service.defaultStaffId || undefined);
     setAllowedStaffIdsDraft(service.allowedStaffIds ? [...service.allowedStaffIds] : undefined);
+    setBlocksOppositeBranchDraft(Boolean(service.blocksOppositeBranch));
+    setRequiresAllBranchStaffDraft(Boolean(service.requiresAllBranchStaff));
+    setAdditionalBlockedStaffIdsDraft(
+      service.additionalBlockedStaffIds ? [...service.additionalBlockedStaffIds] : undefined
+    );
+    setBlockedServiceIdsDraft(
+      service.blockedServiceIds ? [...service.blockedServiceIds] : undefined
+    );
+    setSharedResourceDraft(service.sharedResource || undefined);
     setExpPersonalized(!!service.experienceConfig?.enabled);
     setShowInlineNewExtra(false);
     setInlineExtraDesc('');
@@ -617,6 +640,17 @@ export const GestorBarberView: React.FC = () => {
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
         allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
+        blocksOppositeBranch: blocksOppositeBranchDraft || undefined,
+        requiresAllBranchStaff: requiresAllBranchStaffDraft || undefined,
+        additionalBlockedStaffIds:
+          additionalBlockedStaffIdsDraft && additionalBlockedStaffIdsDraft.length > 0
+            ? additionalBlockedStaffIdsDraft
+            : undefined,
+        blockedServiceIds:
+          blockedServiceIdsDraft && blockedServiceIdsDraft.length > 0
+            ? blockedServiceIdsDraft
+            : undefined,
+        sharedResource: sharedResourceDraft || undefined,
       });
     } else {
       await addService({
@@ -634,6 +668,17 @@ export const GestorBarberView: React.FC = () => {
         scheduleConfig,
         defaultStaffId: defaultStaffIdDraft || undefined,
         allowedStaffIds: allowedStaffIdsDraft && allowedStaffIdsDraft.length > 0 ? allowedStaffIdsDraft : undefined,
+        blocksOppositeBranch: blocksOppositeBranchDraft || undefined,
+        requiresAllBranchStaff: requiresAllBranchStaffDraft || undefined,
+        additionalBlockedStaffIds:
+          additionalBlockedStaffIdsDraft && additionalBlockedStaffIdsDraft.length > 0
+            ? additionalBlockedStaffIdsDraft
+            : undefined,
+        blockedServiceIds:
+          blockedServiceIdsDraft && blockedServiceIdsDraft.length > 0
+            ? blockedServiceIdsDraft
+            : undefined,
+        sharedResource: sharedResourceDraft || undefined,
       });
     }
 
@@ -654,90 +699,76 @@ export const GestorBarberView: React.FC = () => {
     setConfirmModalVisible(true);
   };
 
+  const pendingBarberBookings = pendingGestorBookings.barber;
+  const activeTabMeta = getGestorTabMeta(activeTab);
+
+  const handleOpenPendingBooking = (app: Appointment) => {
+    setActiveTab('agenda');
+    setSelectedStaffFilter('ALL');
+    setSearchQuery('');
+    if (app.date === todayStr) {
+      setDateFilter('today');
+    } else {
+      setDateFilter('custom');
+      setCustomDate(app.date);
+    }
+    setHighlightedAppointmentId(app.id);
+    dismissGestorBookingAlert('barber', app.id);
+    mainScrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
+  const handleContactNewBookingWhatsApp = (app: Appointment) => {
+    Linking.openURL(getGestorNewBookingWhatsAppUrl(app));
+  };
+
+  const handleSelectBottomTab = (tab: GestorTabKey) => {
+    setActiveTab(tab);
+    mainScrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
   return (
     <View style={styles.container}>
-      {/* Dashboard Top Header */}
+      {/* Dashboard Top Header with Clear Active Section Indicator */}
       <View style={styles.header}>
         <View style={{ flex: 1, marginRight: 8 }}>
-          <Text style={styles.headerTitle}>PAINEL DE GESTÃO - BARBER</Text>
-          <Text style={styles.headerSub}>Almare Barber Shop • Acesso Exclusivo Gestor</Text>
+          <View style={styles.headerEyebrowRow}>
+            <Text style={styles.headerEyebrow}>GESTOR BARBER</Text>
+            <View style={styles.headerPagePill}>
+              <Text style={styles.headerPagePillText}>{activeTabMeta.label.toUpperCase()}</Text>
+            </View>
+          </View>
+          <Text style={styles.headerTitle}>{activeTabMeta.headerTitle}</Text>
+          <Text style={styles.headerSub} numberOfLines={1}>
+            {activeTabMeta.headerSubtitle('barber')}
+          </Text>
         </View>
         <View style={[styles.cloudBadge, cloudConnected ? styles.cloudBadgeConnected : styles.cloudBadgeLocal]}>
-          <Text style={styles.cloudBadgeText}>{cloudConnected ? '🟢 Nuvem Ativa' : '🟡 Modo Local'}</Text>
+          <Text style={styles.cloudBadgeText}>{cloudConnected ? '🟢 Nuvem' : '🟡 Local'}</Text>
         </View>
       </View>
 
-      {/* Tabs: Gestão | Serviços | Colaboradores */}
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'management' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('management')}
-        >
-          <Text style={[styles.tabBtnText, activeTab === 'management' && styles.tabBtnTextActive]}>
-            Gestão
-          </Text>
-        </TouchableOpacity>
+      {/* Automatic In-App Reminder Banner for New Barber Bookings */}
+      <GestorNewBookingBanner
+        branch="barber"
+        pendingBookings={pendingBarberBookings}
+        onOpenAppointment={handleOpenPendingBooking}
+        onContactWhatsApp={handleContactNewBookingWhatsApp}
+        onDismissOne={id => dismissGestorBookingAlert('barber', id)}
+        onDismissAll={() => markAllGestorBookingsSeen('barber')}
+      />
 
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'services' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('services')}
-        >
-          <Text style={[styles.tabBtnText, activeTab === 'services' && styles.tabBtnTextActive]}>
-            Serviços
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'staff' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('staff')}
-        >
-          <Text style={[styles.tabBtnText, activeTab === 'staff' && styles.tabBtnTextActive]}>
-            Colaboradores
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'clients' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('clients')}
-        >
-          <Text style={[styles.tabBtnText, activeTab === 'clients' && styles.tabBtnTextActive]}>
-            Clientes
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={mainScrollRef}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ============================================================ */}
-        {/* ABA SUPERIOR 1: GESTÃO (MARCAÇÕES & FINANÇAS) */}
+        {/* SECÇÃO 1: AGENDA & MARCAÇÕES */}
         {/* ============================================================ */}
-        {activeTab === 'management' && (
+        {activeTab === 'agenda' && (
           <View>
-            {/* Sub-abas: Marcações | Finanças */}
-            <View style={styles.subTabBar}>
-              <TouchableOpacity
-                style={[styles.subTabBtn, managementSubTab === 'appointments' && styles.subTabBtnActive]}
-                onPress={() => setManagementSubTab('appointments')}
-              >
-                <Text style={[styles.subTabBtnText, managementSubTab === 'appointments' && styles.subTabBtnTextActive]}>
-                  Marcações ({barberAppointments.length})
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.subTabBtn, managementSubTab === 'finance' && styles.subTabBtnActive]}
-                onPress={() => setManagementSubTab('finance')}
-              >
-                <Text style={[styles.subTabBtnText, managementSubTab === 'finance' && styles.subTabBtnTextActive]}>
-                  Finanças
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* SUB-ABA: MARCAÇÕES */}
-            {managementSubTab === 'appointments' && (
-              <View>
-                {/* KPI Stat Cards */}
-                <View style={styles.statsGrid}>
+            {/* KPI Stat Cards */}
+            <View style={styles.statsGrid}>
                   <View style={styles.statCard}>
                     <Text style={styles.statNumber}>{stats.totalCount}</Text>
                     <Text style={styles.statLabel}>
@@ -952,11 +983,26 @@ export const GestorBarberView: React.FC = () => {
                 </Text>
               </View>
             ) : (
-              barberAppointments.map(app => (
-                <View key={app.id} style={styles.appCard}>
+              barberAppointments.map(app => {
+                const isHighlighted =
+                  app.id === highlightedAppointmentId ||
+                  pendingBarberBookings.some(p => p.id === app.id);
+
+                return (
+                <View
+                  key={app.id}
+                  style={[styles.appCard, isHighlighted && styles.appCardHighlighted]}
+                >
                   <View style={styles.appCardHeader}>
-                    <View style={styles.timeBadge}>
-                      <Text style={styles.timeBadgeText}>{app.timeSlot}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={styles.timeBadge}>
+                        <Text style={styles.timeBadgeText}>{app.timeSlot}</Text>
+                      </View>
+                      {isHighlighted && (
+                        <View style={styles.newAppBadge}>
+                          <Text style={styles.newAppBadgeText}>NOVA</Text>
+                        </View>
+                      )}
                     </View>
 
                     <View
@@ -1141,16 +1187,17 @@ export const GestorBarberView: React.FC = () => {
                     )}
                   </View>
                 </View>
-              ))
-            )}
-              </View>
-            )}
-
-            {/* SUB-ABA: FINANÇAS */}
-            {managementSubTab === 'finance' && (
-              <FinancialDashboard initialBranch="barber" variant="dark" lockBranch={true} />
+                );
+              })
             )}
           </View>
+        )}
+
+        {/* ============================================================ */}
+        {/* SECÇÃO 2: FINANCEIRO */}
+        {/* ============================================================ */}
+        {activeTab === 'finance' && (
+          <FinancialDashboard initialBranch="barber" variant="dark" lockBranch={true} />
         )}
 
         {/* ============================================================ */}
@@ -1442,6 +1489,14 @@ export const GestorBarberView: React.FC = () => {
           </View>
         )}
       </ScrollView>
+
+      {/* Fixed Mobile-First Bottom Tab Bar */}
+      <GestorBottomTabBar
+        branch="barber"
+        activeTab={activeTab}
+        onSelectTab={handleSelectBottomTab}
+        pendingNewBookingsCount={pendingBarberBookings.length}
+      />
 
       {/* Modal: Adicionar / Editar Funcionário e Disponibilidade */}
       <Modal visible={staffModalVisible} transparent animationType="slide" onRequestClose={() => setStaffModalVisible(false)}>
@@ -2174,10 +2229,23 @@ export const GestorBarberView: React.FC = () => {
                 variant="dark"
                 accentColor={Theme.colors.barber.accent}
                 staffList={barberStaff}
+                allStaffList={staff}
                 defaultStaffId={defaultStaffIdDraft}
                 onChangeDefaultStaffId={setDefaultStaffIdDraft}
                 allowedStaffIds={allowedStaffIdsDraft}
                 onChangeAllowedStaffIds={setAllowedStaffIdsDraft}
+                blocksOppositeBranch={blocksOppositeBranchDraft}
+                onChangeBlocksOppositeBranch={setBlocksOppositeBranchDraft}
+                requiresAllBranchStaff={requiresAllBranchStaffDraft}
+                onChangeRequiresAllBranchStaff={setRequiresAllBranchStaffDraft}
+                additionalBlockedStaffIds={additionalBlockedStaffIdsDraft}
+                onChangeAdditionalBlockedStaffIds={setAdditionalBlockedStaffIdsDraft}
+                allServicesList={services}
+                currentServiceId={editingService?.id}
+                blockedServiceIds={blockedServiceIdsDraft}
+                onChangeBlockedServiceIds={setBlockedServiceIdsDraft}
+                sharedResource={sharedResourceDraft}
+                onChangeSharedResource={setSharedResourceDraft}
               />
 
               {/* Experiência Especial (Restaurantes & Menus Editáveis) */}
@@ -2404,6 +2472,49 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     color: '#E4E4E7',
+  },
+  headerEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 3,
+  },
+  headerEyebrow: {
+    color: '#9CA3AF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  headerPagePill: {
+    backgroundColor: 'rgba(212, 175, 55, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.5)',
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 999,
+  },
+  headerPagePillText: {
+    color: Theme.colors.barber.accent,
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  appCardHighlighted: {
+    borderColor: Theme.colors.barber.accent,
+    borderWidth: 2,
+    backgroundColor: '#1E1B12',
+  },
+  newAppBadge: {
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  newAppBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
   },
   headerTitle: {
     color: Theme.colors.barber.accent,

@@ -412,3 +412,21 @@ export function getGestorExperiencePaymentWhatsAppUrl(
   const fullPhone = formatWhatsAppPhone(appointment.clientPhone);
   return `https://wa.me/${fullPhone}?text=${text}`;
 }
+
+/**
+ * Generates a quick WhatsApp link for the gestor to acknowledge/contact a client
+ * right after a new booking arrives.
+ */
+export function getGestorNewBookingWhatsAppUrl(appointment: Appointment): string {
+  const isBarber = appointment.branch === 'barber';
+  const salonName = isBarber ? 'Almare Barber Shop' : 'Almare Beauty Salon';
+  const cleanName = appointment.clientName.replace(' (Acompanhante • Exp. a 2)', '');
+  const datePT = formatDatePT(appointment.date);
+
+  const text = encodeURIComponent(
+    `Olá ${cleanName}! Recebemos a sua nova marcação no ${salonName} para ${appointment.serviceName} com ${appointment.staffName} no dia ${datePT} às ${appointment.timeSlot}. Qualquer questão ou alteração, estamos ao dispor por aqui. Até breve!`
+  );
+
+  const fullPhone = formatWhatsAppPhone(appointment.clientPhone);
+  return `https://wa.me/${fullPhone}?text=${text}`;
+}

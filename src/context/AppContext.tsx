@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   SalonBranch,
   UserRole,
@@ -25,7 +26,7 @@ import {
 } from '../storage/storageHelper';
 import { INITIAL_BUSINESS_CONFIG } from '../constants/mockData';
 import { scheduleTwoHourReminder, checkAndTriggerDueReminders } from '../utils/reminderHelper';
-import { getFreeStaffForInterval } from '../utils/scheduleHelper';
+import { getFreeStaffForInterval, isServiceCrossBranchBlocking } from '../utils/scheduleHelper';
 import {
   initFirebaseCloud,
   subscribeToCloudAppointments,
@@ -88,6 +89,11 @@ interface AppContextType {
   // In-app notifications
   activeNotification: { title: string; message: string; branch: SalonBranch } | null;
   dismissNotification: () => void;
+
+  // Gestor automatic new-booking reminders (per branch)
+  pendingGestorBookings: { barber: Appointment[]; beauty: Appointment[] };
+  dismissGestorBookingAlert: (branch: SalonBranch, appointmentId?: string) => void;
+  markAllGestorBookingsSeen: (branch: SalonBranch) => void;
   
   // Staff management & personal profile
   currentStaffId: string | null;
@@ -104,8 +110,11 @@ interface AppContextType {
   renameCategory: (branch: SalonBranch, oldCategory: string, newCategory: string) => Promise<void>;
   deleteCategory: (branch: SalonBranch, categoryToDelete: string, fallbackCategory?: string) => Promise<void>;
   updateConfig: (newConfig: BusinessConfig) => Promise<void>;
+  resetFinances: (scope: 'all' | 'barber' | 'beauty') => Promise<void>;
   refreshData: () => Promise<void>;
 }
+
+const PENDING_GESTOR_BOOKINGS_KEY = '@almare_pending_gestor_booking_ids';
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -140,6 +149,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     message: string;
     branch: SalonBranch;
   } | null>(null);
+
+  const [pendingGestorBookingIds, setPendingGestorBookingIds] = useState<{
+    barber: string[];
+    beauty: string[];
+  }>({ barber: [], beauty: [] });
+
+  const persistPendingGestorIds = useCallback((next: { barber: string[]; beauty: string[] }) => {
+    AsyncStorage.setItem(PENDING_GESTOR_BOOKINGS_KEY, JSON.stringify(next)).catch(() => {});
+  }, []);
+
+  const enqueuePendingGestorBookings = useCallback(
+    (newItems: Appointment[]) => {
+      if (!newItems || newItems.length === 0) return;
+      setPendingGestorBookingIds(prev => {
+        let changed = false;
+        const nextBarber = [...prev.barber];
+        const nextBeauty = [...prev.beauty];
+
+        for (const item of newItems) {
+          if (!item || !item.id || item.status === 'cancelled') continue;
+          const targetList = item.branch === 'barber' ? nextBarber : nextBeauty;
+          if (!targetList.includes(item.id)) {
+            targetList.unshift(item.id);
+            changed = true;
+          }
+        }
+
+        if (!changed) return prev;
+        const next = {
+          barber: nextBarber.slice(0, 50),
+          beauty: nextBeauty.slice(0, 50),
+        };
+        persistPendingGestorIds(next);
+        return next;
+      });
+    },
+    [persistPendingGestorIds]
+  );
+
+  const dismissGestorBookingAlert = useCallback(
+    (branch: SalonBranch, appointmentId?: string) => {
+      setPendingGestorBookingIds(prev => {
+        const nextList = appointmentId
+          ? prev[branch].filter(id => id !== appointmentId)
+          : [];
+        const next = { ...prev, [branch]: nextList };
+        persistPendingGestorIds(next);
+        return next;
+      });
+    },
+    [persistPendingGestorIds]
+  );
+
+  const markAllGestorBookingsSeen = useCallback(
+    (branch: SalonBranch) => {
+      dismissGestorBookingAlert(branch);
+    },
+    [dismissGestorBookingAlert]
+  );
+
+  const pendingGestorBookings = useMemo(() => {
+    const byId = new Map(appointments.map(a => [a.id, a]));
+    const resolveBranch = (ids: string[]) =>
+      ids
+        .map(id => byId.get(id))
+        .filter((a): a is Appointment => Boolean(a && a.status !== 'cancelled'));
+
+    return {
+      barber: resolveBranch(pendingGestorBookingIds.barber),
+      beauty: resolveBranch(pendingGestorBookingIds.beauty),
+    };
+  }, [appointments, pendingGestorBookingIds]);
 
   const dismissNotification = () => setActiveNotification(null);
 
@@ -215,24 +296,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // 2. Notificação de nova marcação recebida em tempo real
         if (newlyAdded && newlyAdded.length > 0) {
+          // Regista automaticamente no feed de alertas pendentes do Gestor do respetivo ramo
+          enqueuePendingGestorBookings(newlyAdded);
+
           const remoteNew = newlyAdded.filter(
             a => !locallyCreatedIdsRef.current.has(a.id) && !a.isExperiencePartnerSlot
           );
           const latest = remoteNew[0] || (roleRef.current !== 'client' ? newlyAdded[0] : undefined);
           if (latest) {
+            const isViewingMatchingGestor =
+              (roleRef.current === 'gestor_barber' && latest.branch === 'barber') ||
+              (roleRef.current === 'gestor_beauty' && latest.branch === 'beauty');
+
             const branchLabel = latest.branch === 'barber' ? 'Barber' : 'Beauty';
             const isExpPending = Boolean(
               latest.experienceSelection && latest.experiencePaymentStatus === 'pending'
             );
-            setActiveNotification({
-              title: isExpPending
-                ? `⏳ Pré-Reserva Experiência Pendente (${branchLabel})`
-                : `🔔 Nova Marcação Recebida (${branchLabel})`,
-              message: isExpPending
-                ? `${latest.clientName} pré-reservou ${latest.serviceName} para ${latest.date} às ${latest.timeSlot} (aguarda indicação de pagamento NIB/IBAN ou Referência).`
-                : `${latest.clientName} agendou ${latest.serviceName} com ${latest.staffName} para ${latest.date} às ${latest.timeSlot}.`,
-              branch: latest.branch,
-            });
+
+            // Se o gestor já está no seu painel do respetivo ramo, o banner interativo de Reminder do Gestor
+            // assume o destaque (evita banner duplicado) e dispara notificação web se permitida
+            if (isViewingMatchingGestor) {
+              if (
+                typeof window !== 'undefined' &&
+                'Notification' in window &&
+                Notification.permission === 'granted'
+              ) {
+                try {
+                  new Notification(`Almare ${branchLabel} • Nova Marcação`, {
+                    body: `${latest.clientName} agendou ${latest.serviceName} (${latest.date} às ${latest.timeSlot}).`,
+                    icon: '/assets/logo.jpg',
+                  });
+                } catch {
+                  // ignore browser notification errors
+                }
+              }
+            } else {
+              setActiveNotification({
+                title: isExpPending
+                  ? `⏳ Pré-Reserva Experiência Pendente (${branchLabel})`
+                  : `🔔 Nova Marcação Recebida (${branchLabel})`,
+                message: isExpPending
+                  ? `${latest.clientName} pré-reservou ${latest.serviceName} para ${latest.date} às ${latest.timeSlot} (aguarda indicação de pagamento NIB/IBAN ou Referência).`
+                  : `${latest.clientName} agendou ${latest.serviceName} com ${latest.staffName} para ${latest.date} às ${latest.timeSlot}.`,
+                branch: latest.branch,
+              });
+            }
           }
         }
       }, currentApps);
@@ -265,13 +373,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       loadStaff(),
       loadClientHistory(),
       loadBusinessConfig(),
-    ]).then(([loadedApps, loadedServs, loadedStaff, loadedHist, loadedConf]) => {
+      AsyncStorage.getItem(PENDING_GESTOR_BOOKINGS_KEY).catch(() => null),
+    ]).then(([loadedApps, loadedServs, loadedStaff, loadedHist, loadedConf, rawPending]) => {
       if (!active) return;
       setAppointments(loadedApps);
       setServices(loadedServs);
       setStaff(loadedStaff);
       setClientHistory(loadedHist);
       setConfig(loadedConf);
+      if (rawPending) {
+        try {
+          const parsed = JSON.parse(rawPending);
+          if (parsed && Array.isArray(parsed.barber) && Array.isArray(parsed.beauty)) {
+            setPendingGestorBookingIds({
+              barber: parsed.barber,
+              beauty: parsed.beauty,
+            });
+          }
+        } catch {
+          // ignore corrupted storage
+        }
+      }
       initFirebaseCloud();
     });
 
@@ -296,7 +418,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubStatus();
       cleanupCloudListeners();
     };
-  }, []);
+  }, [enqueuePendingGestorBookings]);
 
   const syncWithCloudNow = async () => {
     return await syncAllLocalToCloud(appointments, services, staff, config);
@@ -330,15 +452,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const primaryId = selectedServices[0]?.id || 'custom';
 
     const isCoupleExperience =
-      !!experienceSelection || selectedServices.some(s => s.experienceConfig?.enabled);
+      !!experienceSelection || selectedServices.some(isServiceCrossBranchBlocking);
 
     const mainId = `app-${Date.now()}`;
     const oppositeBranch: SalonBranch = branch === 'barber' ? 'beauty' : 'barber';
     const oppositeStaffPool = staff.filter(s => s.branch === oppositeBranch);
+    const hasRestaurantExp =
+      !!experienceSelection || selectedServices.some(s => Boolean(s.experienceConfig?.enabled));
     const freePartnerStaff = isCoupleExperience
-      ? getFreeStaffForInterval(oppositeStaffPool, timeSlot, totalDuration, date, appointments, new Date(), true)[0]
+      ? getFreeStaffForInterval(oppositeStaffPool, timeSlot, totalDuration, date, appointments, new Date(), hasRestaurantExp)[0]
       : undefined;
     const partnerId = freePartnerStaff ? `${mainId}-partner` : undefined;
+
+    const additionalBlockedStaffIds = Array.from(
+      new Set(
+        selectedServices
+          .flatMap(s => s.additionalBlockedStaffIds || [])
+          .filter(id => id && id !== staffMember.id)
+      )
+    );
+    const blockedServiceIds = Array.from(
+      new Set(selectedServices.flatMap(s => s.blockedServiceIds || []).filter(Boolean))
+    );
 
     const newBooking: Appointment = {
       id: mainId,
@@ -355,6 +490,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       linkedAppointmentId: partnerId,
       staffId: staffMember.id,
       staffName: staffMember.name,
+      additionalBlockedStaffIds:
+        additionalBlockedStaffIds.length > 0 ? additionalBlockedStaffIds : undefined,
+      blockedServiceIds: blockedServiceIds.length > 0 ? blockedServiceIds : undefined,
       date,
       timeSlot,
       status: 'confirmed',
@@ -400,6 +538,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       updated = await addAppointment(partnerBooking);
       await cloudSaveAppointment(partnerBooking);
+      enqueuePendingGestorBookings([newBooking, partnerBooking]);
+    } else {
+      enqueuePendingGestorBookings([newBooking]);
     }
 
     setAppointments(updated);
@@ -417,9 +558,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetItem = appointments.find(a => a.id === id);
     const linkedId = targetItem?.linkedAppointmentId;
 
+    const completedTimestamp = status === 'completed' ? new Date().toISOString() : undefined;
+
     const updated = appointments.map(app => {
       if (app.id === id || (linkedId && app.id === linkedId)) {
-        return { ...app, status };
+        return {
+          ...app,
+          status,
+          completedAt: status === 'completed' ? (app.completedAt || completedTimestamp) : undefined,
+        };
       }
       return app;
     });
@@ -602,6 +749,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await cloudSaveConfig(newConfig);
   };
 
+  const resetFinances = async (scope: 'all' | 'barber' | 'beauty') => {
+    const nowIso = new Date().toISOString();
+    const nextConfig: BusinessConfig = {
+      ...config,
+      ...(scope === 'all'
+        ? {
+            financialResetAtAll: nowIso,
+            financialResetAtBarber: nowIso,
+            financialResetAtBeauty: nowIso,
+          }
+        : scope === 'barber'
+        ? { financialResetAtBarber: nowIso }
+        : { financialResetAtBeauty: nowIso }),
+    };
+    await updateConfig(nextConfig);
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -629,6 +793,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addStaffNoteForClient,
         activeNotification,
         dismissNotification,
+        pendingGestorBookings,
+        dismissGestorBookingAlert,
+        markAllGestorBookingsSeen,
         addService,
         updateService,
         deleteService,
@@ -639,6 +806,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addStaffMember,
         deleteStaffMember,
         updateConfig,
+        resetFinances,
         refreshData,
       }}
     >
