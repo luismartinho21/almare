@@ -119,14 +119,12 @@ export const subscribeToCloudAppointments = (
     const unsub = onSnapshot(
       colRef,
       async snapshot => {
-        if (snapshot.empty && !snapshot.metadata.fromCache && initialLocal.length > 0) {
-          // Cloud collection is genuinely empty on server: Seed from local initial appointments
-          for (const item of initialLocal) {
-            knownIds.add(item.id);
-            knownPaymentStatuses.set(item.id, item.experiencePaymentStatus);
-            await setDoc(doc(dbInstance!, 'appointments', item.id), sanitizeForFirestore(item));
-          }
+        if (snapshot.empty && !snapshot.metadata.fromCache) {
+          // Cloud collection is genuinely empty on server (e.g. after cleaning test bookings).
+          // Never resurrect cached local appointments back to Firestore.
           isInitialSnapshot = false;
+          await saveAppointments([]);
+          onData([], [], []);
           return;
         }
 
