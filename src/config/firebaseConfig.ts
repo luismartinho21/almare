@@ -93,9 +93,27 @@ service cloud.firestore {
         && data.pins is map;
     }
 
+    function isValidBookedSlot(data, docId) {
+      return data.keys().hasOnly(['id', 'branch', 'staffId', 'date', 'timeSlot', 'serviceDuration', 'status'])
+        && data.keys().hasAll(['id', 'branch', 'staffId', 'date', 'timeSlot', 'serviceDuration', 'status'])
+        && data.id is string && data.id == docId
+        && isValidBranch(data.branch)
+        && data.staffId is string && data.staffId.size() >= 1
+        && data.date is string && data.date.matches('^\\\\d{4}-\\\\d{2}-\\\\d{2}$')
+        && data.timeSlot is string && data.timeSlot.matches('^\\\\d{2}:\\\\d{2}$')
+        && data.serviceDuration is number && data.serviceDuration > 0 && data.serviceDuration <= 1440
+        && isValidAppointmentStatus(data.status);
+    }
+
     match /appointments/{appointmentId} {
       allow read: if true;
       allow create, update: if isValidAppointment(request.resource.data, appointmentId);
+      allow delete: if false;
+    }
+
+    match /bookedSlots/{slotId} {
+      allow read: if true;
+      allow create, update: if isValidBookedSlot(request.resource.data, slotId);
       allow delete: if false;
     }
 

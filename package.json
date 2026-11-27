@@ -8,6 +8,7 @@
     "expo": "~57.0.33",
     "expo-splash-screen": "~57.0.12",
     "expo-status-bar": "~57.0.1",
+    "expo-updates": "~57.0.29",
     "firebase": "^13.2.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -28,7 +29,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "deploy": "expo export -p web --clear && npx gh-pages -d dist --dotfiles"
+    "deploy": "expo export -p web --clear && npx gh-pages -d dist --dotfiles",
+    "ota": "npx eas-cli@latest update --branch production --environment production --auto"
   },
   "private": true
 }

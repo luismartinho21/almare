@@ -107,6 +107,22 @@ export interface StaffMember {
 
 export type AppointmentStatus = 'confirmed' | 'completed' | 'cancelled';
 
+export type StripePaymentStatus = 'pending' | 'deposit_paid' | 'paid' | 'refunded';
+
+/**
+ * Representação pública e anónima de uma vaga ocupada (coleção `bookedSlots`).
+ * Não contém NENHUM dado pessoal (sem nome, sem telemóvel, sem notas).
+ */
+export interface BookedSlot {
+  id: string;
+  branch: SalonBranch;
+  staffId: string;
+  date: string; // YYYY-MM-DD
+  timeSlot: string; // HH:MM
+  serviceDuration: number;
+  status: AppointmentStatus;
+}
+
 export interface Appointment {
   id: string;
   branch: SalonBranch;
@@ -134,6 +150,13 @@ export interface Appointment {
   notes?: string;
   reminderEnabled?: boolean;
   reminderNotified?: boolean;
+  // Pré-pagamento Stripe (retrocompatível)
+  amountPaid?: number;
+  depositPercent?: 50 | 100;
+  paymentStatus?: StripePaymentStatus;
+  stripeSessionId?: string;
+  stripePaymentIntentId?: string;
+  paidAt?: string;
 }
 
 export interface ClientHistoryNote {
@@ -156,6 +179,13 @@ export interface RolePinsConfig {
   staffPin: string;         // Default: '3333'
 }
 
+export interface GestorProfile {
+  name: string;
+  roleTitle: string;
+  phone: string;
+  email?: string;
+}
+
 export interface BusinessConfig {
   barberShopName: string;
   barberAddress: string;
@@ -167,6 +197,8 @@ export interface BusinessConfig {
   beautyOpenDays: string;
   slotIntervalMinutes: number;
   pins: RolePinsConfig;
+  gestorBarberProfile?: GestorProfile;
+  gestorBeautyProfile?: GestorProfile;
   mbwayPhone?: string;
   mbwayPhoneBeauty?: string;
   ibanNumber?: string;
@@ -177,4 +209,7 @@ export interface BusinessConfig {
   financialResetAtAll?: string;
   financialResetAtBarber?: string;
   financialResetAtBeauty?: string;
+  // Integração Stripe Checkout (chaves secretas vivem apenas no servidor)
+  paymentApiBaseUrl?: string;
+  stripeEnabled?: boolean;
 }

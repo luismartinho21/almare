@@ -380,7 +380,7 @@ export function getGestorExperiencePaymentWhatsAppUrl(
 ): string {
   const cleanName = appointment.clientName.replace(' (Acompanhante • Exp. a 2)', '');
   const restName = appointment.experienceSelection?.restaurantName || 'restaurante parceiro';
-  const menuName = appointment.experienceSelection?.menuName || 'menu selecionado';
+  const menuName = appointment.experienceSelection?.menuName || 'voucher selecionado';
   const datePT = formatDatePT(appointment.date);
   const priceVal = appointment.servicePrice > 0 ? `${appointment.servicePrice.toFixed(2)} €` : '190.00 €';
 
@@ -406,7 +406,7 @@ export function getGestorExperiencePaymentWhatsAppUrl(
       : `\n\nValor da Experiência: ${priceVal} (por NIB/IBAN ou Entidade e Referência).`;
 
   const text = encodeURIComponent(
-    `Olá ${cleanName}! ✨ Estamos a ultimar todos os preparativos para a vossa Grand Romance Experience no dia ${datePT} às ${appointment.timeSlot} na Almare e a confirmar a vossa mesa privada no restaurante ${restName} (${menuName}).\n\nA reserva encontra-se pendente de pagamento até 24h antes para emissão do voucher de jantar.${paymentBlock}\n\nAssim que efetuar o pagamento, pode indicar na app ou enviar-nos o comprovativo por aqui. Muito obrigado e até breve!`
+    `Olá ${cleanName}! ✨ Estamos a ultimar todos os preparativos para a vossa Grand Romance Experience no dia ${datePT} às ${appointment.timeSlot} na Almare e a confirmar a vossa mesa privada no restaurante ${restName} (${menuName}).\n\nA reserva requer um pré-pagamento mínimo de 50% no agendamento (cancelamento com reembolso até 25h antes; após esse prazo não será reembolsado).${paymentBlock}\n\nAssim que efetuar o pagamento, pode indicar na app ou enviar-nos o comprovativo por aqui. Muito obrigado e até breve!`
   );
 
   const fullPhone = formatWhatsAppPhone(appointment.clientPhone);

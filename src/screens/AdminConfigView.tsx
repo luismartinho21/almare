@@ -15,6 +15,7 @@ import { useApp } from '../context/AppContext';
 import { SalonBranch, StaffMember } from '../types';
 import { Theme } from '../constants/theme';
 import { FinancialDashboard } from '../components/FinancialDashboard';
+import { GestorProfileCard } from '../components/GestorProfileCard';
 import {
   loadStoredFirebaseConfig,
   DEFAULT_FIREBASE_CONFIG,
@@ -35,6 +36,8 @@ type TeamFilter = 'all' | 'barber' | 'beauty';
 export const AdminConfigView: React.FC = () => {
   const {
     staff,
+    config,
+    updateConfig,
     addStaffMember,
     deleteStaffMember,
     cloudConnected,
@@ -58,6 +61,33 @@ export const AdminConfigView: React.FC = () => {
   const [cloudMsg, setCloudMsg] = useState('');
   const [cloudLoading, setCloudLoading] = useState(false);
   const [rulesCopied, setRulesCopied] = useState(false);
+  const [stripeEnabledDraft, setStripeEnabledDraft] = useState<boolean>(Boolean(config.stripeEnabled));
+  const [stripeApiUrlDraft, setStripeApiUrlDraft] = useState<string>(config.paymentApiBaseUrl || '');
+  const [stripeSaving, setStripeSaving] = useState(false);
+
+  const handleOpenSystemModal = () => {
+    setStripeEnabledDraft(Boolean(config.stripeEnabled));
+    setStripeApiUrlDraft(config.paymentApiBaseUrl || '');
+    setSystemModalVisible(true);
+  };
+
+  const handleSaveStripeSettings = async () => {
+    setStripeSaving(true);
+    try {
+      await updateConfig({
+        ...config,
+        stripeEnabled: stripeEnabledDraft,
+        paymentApiBaseUrl: stripeApiUrlDraft.trim().replace(/\/+$/, ''),
+      });
+      showAdminNotice(
+        stripeEnabledDraft
+          ? 'Pagamentos Stripe guardados e ATIVADOS para todos os clientes!'
+          : 'Configuração Stripe guardada (modo inativo / fallback).'
+      );
+    } finally {
+      setStripeSaving(false);
+    }
+  };
 
   // Add Staff Modal State
   const [staffModalVisible, setStaffModalVisible] = useState(false);
@@ -313,7 +343,7 @@ export const AdminConfigView: React.FC = () => {
             styles.systemBtn,
             cloudConnected ? styles.systemBtnConnected : styles.systemBtnLocal,
           ]}
-          onPress={() => setSystemModalVisible(true)}
+          onPress={handleOpenSystemModal}
           activeOpacity={0.75}
           accessibilityLabel="Sistema e estado Firebase"
         >
@@ -424,6 +454,8 @@ export const AdminConfigView: React.FC = () => {
                   </TouchableOpacity>
                 </View>
 
+                <GestorProfileCard branch="barber" variant="dark" />
+
                 {barberStaff.length === 0 ? (
                   <View style={styles.emptyTeamBox}>
                     <Text style={styles.emptyTeamText}>
@@ -449,6 +481,8 @@ export const AdminConfigView: React.FC = () => {
                     </Text>
                   </TouchableOpacity>
                 </View>
+
+                <GestorProfileCard branch="beauty" variant="dark" />
 
                 {beautyStaff.length === 0 ? (
                   <View style={styles.emptyTeamBox}>
@@ -664,6 +698,74 @@ export const AdminConfigView: React.FC = () => {
                 >
                   <Text style={[styles.saveBtnText, { color: '#FFF' }]}>
                     {cloudLoading ? 'A sincronizar...' : '🔄 Forçar Sincronização para a Nuvem'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Stripe Checkout Payments Config (sem chaves secretas na app) */}
+              <View style={styles.sectionCard}>
+                <Text style={styles.sectionTitle}>Pagamentos Online (Stripe Checkout)</Text>
+                <Text style={styles.sectionCardDesc}>
+                  Ative o pré-pagamento mínimo de 50% (Cartão, Apple Pay, Google Pay e Multibanco).
+                  As chaves secretas Stripe vivem exclusivamente no servidor (functions/.env).
+                </Text>
+
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 10 }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.branchTab,
+                      stripeEnabledDraft && { backgroundColor: '#10B981', borderColor: '#10B981' },
+                    ]}
+                    onPress={() => setStripeEnabledDraft(true)}
+                  >
+                    <Text
+                      style={[
+                        styles.branchTabText,
+                        stripeEnabledDraft && { color: '#0D0D11', fontWeight: '900' },
+                      ]}
+                    >
+                      ✅ Ativo
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.branchTab,
+                      !stripeEnabledDraft && { backgroundColor: '#3F3F46', borderColor: '#71717A' },
+                    ]}
+                    onPress={() => setStripeEnabledDraft(false)}
+                  >
+                    <Text
+                      style={[
+                        styles.branchTabText,
+                        !stripeEnabledDraft && { color: '#FFFFFF', fontWeight: '900' },
+                      ]}
+                    >
+                      ⏸ Desativado (Fallback)
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>URL do Servidor Stripe (paymentApiBaseUrl)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={stripeApiUrlDraft}
+                    onChangeText={setStripeApiUrlDraft}
+                    placeholder="https://europe-west1-almare-553e8.cloudfunctions.net/stripeApi"
+                    placeholderTextColor="#71717A"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.saveBtn, { backgroundColor: '#635BFF' }]}
+                  onPress={handleSaveStripeSettings}
+                  disabled={stripeSaving}
+                >
+                  <Text style={[styles.saveBtnText, { color: '#FFF' }]}>
+                    {stripeSaving ? 'A guardar...' : '💳 Guardar Configuração Stripe'}
                   </Text>
                 </TouchableOpacity>
               </View>

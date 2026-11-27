@@ -26,10 +26,11 @@ import {
 } from '../storage/storageHelper';
 import { INITIAL_BUSINESS_CONFIG } from '../constants/mockData';
 import { scheduleTwoHourReminder, checkAndTriggerDueReminders } from '../utils/reminderHelper';
-import { getFreeStaffForInterval, isServiceCrossBranchBlocking } from '../utils/scheduleHelper';
+import { getFreeStaffForInterval, getTodayDateString, isServiceCrossBranchBlocking } from '../utils/scheduleHelper';
 import {
   initFirebaseCloud,
   subscribeToCloudAppointments,
+  subscribeToCloudBookedSlots,
   subscribeToCloudServices,
   subscribeToCloudStaff,
   subscribeToCloudConfig,
@@ -75,13 +76,31 @@ interface AppContextType {
     date: string,
     timeSlot: string,
     notes?: string,
-    experienceSelection?: BookingExperienceSelection
+    experienceSelection?: BookingExperienceSelection,
+    paymentOptions?: {
+      depositPercent?: 50 | 100;
+      paymentStatus?: Appointment['paymentStatus'];
+    }
   ) => Promise<Appointment>;
 
   updateAppointmentStatus: (id: string, status: Appointment['status']) => Promise<void>;
   updateAppointmentPaymentStatus: (
     id: string,
     paymentStatus: 'pending' | 'client_reported_paid' | 'paid'
+  ) => Promise<void>;
+  updateAppointmentStripeFields: (
+    id: string,
+    fields: Partial<
+      Pick<
+        Appointment,
+        | 'paymentStatus'
+        | 'amountPaid'
+        | 'depositPercent'
+        | 'stripeSessionId'
+        | 'stripePaymentIntentId'
+        | 'paidAt'
+      >
+    >
   ) => Promise<void>;
   updateAppointmentReminder: (id: string, reminderEnabled: boolean) => Promise<void>;
   addStaffNoteForClient: (note: Omit<ClientHistoryNote, 'id' | 'createdAt'>) => Promise<void>;
@@ -134,6 +153,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [cloudProjectId, setCloudProjectId] = useState<string>('');
   const roleRef = useRef<UserRole>(role);
   const locallyCreatedIdsRef = useRef<Set<string>>(new Set());
+  const ownSessionBookingsRef = useRef<Map<string, Appointment>>(new Map());
 
   useEffect(() => {
     roleRef.current = role;
@@ -241,18 +261,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     let active = true;
 
-    // Real-time Cloud Listeners cleanup refs
-    let unsubApps: (() => void) | null = null;
+    // Core Cloud Listeners (Services, Staff, Config — lightweight & public)
     let unsubServs: (() => void) | null = null;
     let unsubStaff: (() => void) | null = null;
     let unsubConf: (() => void) | null = null;
     let isSubscribed = false;
 
     const cleanupCloudListeners = () => {
-      if (unsubApps) {
-        unsubApps();
-        unsubApps = null;
-      }
       if (unsubServs) {
         unsubServs();
         unsubServs = null;
@@ -271,79 +286,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const setupCloudListeners = async () => {
       if (isSubscribed || !active) return;
       isSubscribed = true;
-      const currentApps = await loadAppointments();
       const currentServs = await loadServices();
       const currentStaff = await loadStaff();
       const currentConf = await loadBusinessConfig();
 
-      unsubApps = subscribeToCloudAppointments((items, newlyAdded, paymentReported) => {
-        if (!active) return;
-        setAppointments(items);
-
-        // 1. Notificação prioritária ao Gestor quando o cliente indica que pagou a Experiência
-        if (paymentReported && paymentReported.length > 0 && roleRef.current !== 'client') {
-          const mainReported = paymentReported.find(a => !a.isExperiencePartnerSlot) || paymentReported[0];
-          if (mainReported) {
-            const branchLabel = mainReported.branch === 'barber' ? 'Barber' : 'Beauty';
-            setActiveNotification({
-              title: `💳 Confirmação de Marcação & Pagamento (${branchLabel})`,
-              message: `${mainReported.clientName} indicou o pagamento da Experiência (${mainReported.servicePrice.toFixed(2)} €) para ${mainReported.date} às ${mainReported.timeSlot}. Valide o pagamento na agenda!`,
-              branch: mainReported.branch,
-            });
-            return;
-          }
-        }
-
-        // 2. Notificação de nova marcação recebida em tempo real
-        if (newlyAdded && newlyAdded.length > 0) {
-          // Regista automaticamente no feed de alertas pendentes do Gestor do respetivo ramo
-          enqueuePendingGestorBookings(newlyAdded);
-
-          const remoteNew = newlyAdded.filter(
-            a => !locallyCreatedIdsRef.current.has(a.id) && !a.isExperiencePartnerSlot
-          );
-          const latest = remoteNew[0] || (roleRef.current !== 'client' ? newlyAdded[0] : undefined);
-          if (latest) {
-            const isViewingMatchingGestor =
-              (roleRef.current === 'gestor_barber' && latest.branch === 'barber') ||
-              (roleRef.current === 'gestor_beauty' && latest.branch === 'beauty');
-
-            const branchLabel = latest.branch === 'barber' ? 'Barber' : 'Beauty';
-            const isExpPending = Boolean(
-              latest.experienceSelection && latest.experiencePaymentStatus === 'pending'
-            );
-
-            // Se o gestor já está no seu painel do respetivo ramo, o banner interativo de Reminder do Gestor
-            // assume o destaque (evita banner duplicado) e dispara notificação web se permitida
-            if (isViewingMatchingGestor) {
-              if (
-                typeof window !== 'undefined' &&
-                'Notification' in window &&
-                Notification.permission === 'granted'
-              ) {
-                try {
-                  new Notification(`Almare ${branchLabel} • Nova Marcação`, {
-                    body: `${latest.clientName} agendou ${latest.serviceName} (${latest.date} às ${latest.timeSlot}).`,
-                    icon: '/assets/logo.jpg',
-                  });
-                } catch {
-                  // ignore browser notification errors
-                }
-              }
-            } else {
-              setActiveNotification({
-                title: isExpPending
-                  ? `⏳ Pré-Reserva Experiência Pendente (${branchLabel})`
-                  : `🔔 Nova Marcação Recebida (${branchLabel})`,
-                message: isExpPending
-                  ? `${latest.clientName} pré-reservou ${latest.serviceName} para ${latest.date} às ${latest.timeSlot} (aguarda indicação de pagamento NIB/IBAN ou Referência).`
-                  : `${latest.clientName} agendou ${latest.serviceName} com ${latest.staffName} para ${latest.date} às ${latest.timeSlot}.`,
-                branch: latest.branch,
-              });
-            }
-          }
-        }
-      }, currentApps);
       unsubServs = subscribeToCloudServices(items => {
         if (active) setServices(items);
       }, currentServs);
@@ -368,15 +314,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Load local backup first, then connect to Firebase Firestore so cloud is always authoritative
     Promise.all([
-      loadAppointments(),
       loadServices(),
       loadStaff(),
       loadClientHistory(),
       loadBusinessConfig(),
       AsyncStorage.getItem(PENDING_GESTOR_BOOKINGS_KEY).catch(() => null),
-    ]).then(([loadedApps, loadedServs, loadedStaff, loadedHist, loadedConf, rawPending]) => {
+    ]).then(([loadedServs, loadedStaff, loadedHist, loadedConf, rawPending]) => {
       if (!active) return;
-      setAppointments(loadedApps);
       setServices(loadedServs);
       setStaff(loadedStaff);
       setClientHistory(loadedHist);
@@ -418,7 +362,107 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubStatus();
       cleanupCloudListeners();
     };
-  }, [enqueuePendingGestorBookings]);
+  }, []);
+
+  // Role-based Appointments / BookedSlots Listener:
+  // - Cliente: subscreve APENAS a `bookedSlots` futuras (sem nomes nem telemóveis de outros clientes, <5 KB)
+  // - Gestor / Staff / Admin: subscreve à coleção completa `appointments` com alertas em tempo real
+  useEffect(() => {
+    if (!cloudConnected) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+
+    if (role === 'client') {
+      const today = getTodayDateString();
+      unsub = subscribeToCloudBookedSlots(slots => {
+        if (!active) return;
+        // Preserva os detalhes completos das marcações criadas pelo próprio cliente nesta sessão
+        const merged = slots.map(slot => ownSessionBookingsRef.current.get(slot.id) || slot);
+        ownSessionBookingsRef.current.forEach((ownBooking, id) => {
+          if (!merged.some(m => m.id === id)) {
+            merged.unshift(ownBooking);
+          }
+        });
+        setAppointments(merged);
+      }, today);
+    } else {
+      loadAppointments().then(currentApps => {
+        if (!active) return;
+        setAppointments(currentApps);
+        unsub = subscribeToCloudAppointments((items, newlyAdded, paymentReported) => {
+          if (!active) return;
+          setAppointments(items);
+
+          // 1. Notificação prioritária ao Gestor quando o cliente indica que pagou a Experiência
+          if (paymentReported && paymentReported.length > 0 && roleRef.current !== 'client') {
+            const mainReported =
+              paymentReported.find(a => !a.isExperiencePartnerSlot) || paymentReported[0];
+            if (mainReported) {
+              const branchLabel = mainReported.branch === 'barber' ? 'Barber' : 'Beauty';
+              setActiveNotification({
+                title: `💳 Confirmação de Marcação & Pagamento (${branchLabel})`,
+                message: `${mainReported.clientName} indicou o pagamento da Experiência (${mainReported.servicePrice.toFixed(2)} €) para ${mainReported.date} às ${mainReported.timeSlot}. Valide o pagamento na agenda!`,
+                branch: mainReported.branch,
+              });
+              return;
+            }
+          }
+
+          // 2. Notificação de nova marcação recebida em tempo real
+          if (newlyAdded && newlyAdded.length > 0) {
+            enqueuePendingGestorBookings(newlyAdded);
+
+            const remoteNew = newlyAdded.filter(
+              a => !locallyCreatedIdsRef.current.has(a.id) && !a.isExperiencePartnerSlot
+            );
+            const latest = remoteNew[0] || (roleRef.current !== 'client' ? newlyAdded[0] : undefined);
+            if (latest) {
+              const isViewingMatchingGestor =
+                (roleRef.current === 'gestor_barber' && latest.branch === 'barber') ||
+                (roleRef.current === 'gestor_beauty' && latest.branch === 'beauty');
+
+              const branchLabel = latest.branch === 'barber' ? 'Barber' : 'Beauty';
+              const isExpPending = Boolean(
+                latest.experienceSelection && latest.experiencePaymentStatus === 'pending'
+              );
+
+              if (isViewingMatchingGestor) {
+                if (
+                  typeof window !== 'undefined' &&
+                  'Notification' in window &&
+                  Notification.permission === 'granted'
+                ) {
+                  try {
+                    new Notification(`Almare ${branchLabel} • Nova Marcação`, {
+                      body: `${latest.clientName} agendou ${latest.serviceName} (${latest.date} às ${latest.timeSlot}).`,
+                      icon: '/assets/logo.jpg',
+                    });
+                  } catch {
+                    // ignore browser notification errors
+                  }
+                }
+              } else {
+                setActiveNotification({
+                  title: isExpPending
+                    ? `⏳ Pré-Reserva Experiência Pendente (${branchLabel})`
+                    : `🔔 Nova Marcação Recebida (${branchLabel})`,
+                  message: isExpPending
+                    ? `${latest.clientName} pré-reservou ${latest.serviceName} para ${latest.date} às ${latest.timeSlot} (aguarda indicação de pagamento NIB/IBAN ou Referência).`
+                    : `${latest.clientName} agendou ${latest.serviceName} com ${latest.staffName} para ${latest.date} às ${latest.timeSlot}.`,
+                  branch: latest.branch,
+                });
+              }
+            }
+          }
+        }, currentApps);
+      });
+    }
+
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
+  }, [cloudConnected, role, enqueuePendingGestorBookings]);
 
   const syncWithCloudNow = async () => {
     return await syncAllLocalToCloud(appointments, services, staff, config);
@@ -443,7 +487,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     date: string,
     timeSlot: string,
     notes?: string,
-    experienceSelection?: BookingExperienceSelection
+    experienceSelection?: BookingExperienceSelection,
+    paymentOptions?: {
+      depositPercent?: 50 | 100;
+      paymentStatus?: Appointment['paymentStatus'];
+    }
   ): Promise<Appointment> => {
     const basePrice = selectedServices.reduce((acc, s) => acc + s.price, 0);
     const totalPrice = basePrice + (experienceSelection?.priceSupplement || 0);
@@ -500,9 +548,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notes: notes || '',
       reminderEnabled: true,
       reminderNotified: false,
+      ...(paymentOptions?.depositPercent ? { depositPercent: paymentOptions.depositPercent } : {}),
+      ...(paymentOptions?.paymentStatus ? { paymentStatus: paymentOptions.paymentStatus } : {}),
     };
 
     locallyCreatedIdsRef.current.add(mainId);
+    ownSessionBookingsRef.current.set(mainId, newBooking);
     if (partnerId) {
       locallyCreatedIdsRef.current.add(partnerId);
     }
@@ -535,6 +586,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notes: `Bloqueio automático Experiência a 2 (${branch === 'barber' ? 'Masculino' : 'Feminino'} ➔ ${oppositeBranch === 'barber' ? 'Masculino' : 'Feminino'}). ${notes || ''}`.trim(),
         reminderEnabled: false,
         reminderNotified: false,
+        ...(paymentOptions?.depositPercent ? { depositPercent: paymentOptions.depositPercent } : {}),
+        ...(paymentOptions?.paymentStatus ? { paymentStatus: paymentOptions.paymentStatus } : {}),
       };
       updated = await addAppointment(partnerBooking);
       await cloudSaveAppointment(partnerBooking);
@@ -575,11 +628,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const changedMain = updated.find(a => a.id === id);
     if (changedMain) {
+      if (ownSessionBookingsRef.current.has(id)) {
+        ownSessionBookingsRef.current.set(id, changedMain);
+      }
       await cloudSaveAppointment(changedMain);
     }
     if (linkedId) {
       const changedPartner = updated.find(a => a.id === linkedId);
       if (changedPartner) {
+        if (ownSessionBookingsRef.current.has(linkedId)) {
+          ownSessionBookingsRef.current.set(linkedId, changedPartner);
+        }
         await cloudSaveAppointment(changedPartner);
       }
     }
@@ -609,11 +668,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const changedMain = updated.find(a => a.id === id);
     if (changedMain) {
+      if (ownSessionBookingsRef.current.has(id)) {
+        ownSessionBookingsRef.current.set(id, changedMain);
+      }
       await cloudSaveAppointment(changedMain);
     }
     if (linkedId) {
       const changedPartner = updated.find(a => a.id === linkedId);
       if (changedPartner) {
+        if (ownSessionBookingsRef.current.has(linkedId)) {
+          ownSessionBookingsRef.current.set(linkedId, changedPartner);
+        }
+        await cloudSaveAppointment(changedPartner);
+      }
+    }
+  };
+
+  const updateAppointmentStripeFields = async (
+    id: string,
+    fields: Partial<
+      Pick<
+        Appointment,
+        | 'paymentStatus'
+        | 'amountPaid'
+        | 'depositPercent'
+        | 'stripeSessionId'
+        | 'stripePaymentIntentId'
+        | 'paidAt'
+      >
+    >
+  ) => {
+    const targetItem = appointments.find(a => a.id === id);
+    const linkedId = targetItem?.linkedAppointmentId;
+
+    const updated = appointments.map(app => {
+      if (app.id === id) {
+        return { ...app, ...fields };
+      }
+      if (linkedId && app.id === linkedId) {
+        return {
+          ...app,
+          ...(fields.paymentStatus ? { paymentStatus: fields.paymentStatus } : {}),
+          ...(fields.depositPercent ? { depositPercent: fields.depositPercent } : {}),
+          ...(fields.stripeSessionId ? { stripeSessionId: fields.stripeSessionId } : {}),
+          ...(fields.stripePaymentIntentId ? { stripePaymentIntentId: fields.stripePaymentIntentId } : {}),
+          ...(fields.paidAt ? { paidAt: fields.paidAt } : {}),
+        };
+      }
+      return app;
+    });
+
+    await saveAppointments(updated);
+    setAppointments(updated);
+
+    const changedMain = updated.find(a => a.id === id);
+    if (changedMain) {
+      if (ownSessionBookingsRef.current.has(id)) {
+        ownSessionBookingsRef.current.set(id, changedMain);
+      }
+      await cloudSaveAppointment(changedMain);
+    }
+    if (linkedId) {
+      const changedPartner = updated.find(a => a.id === linkedId);
+      if (changedPartner) {
+        if (ownSessionBookingsRef.current.has(linkedId)) {
+          ownSessionBookingsRef.current.set(linkedId, changedPartner);
+        }
         await cloudSaveAppointment(changedPartner);
       }
     }
@@ -789,6 +909,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createAppointment,
         updateAppointmentStatus,
         updateAppointmentPaymentStatus,
+        updateAppointmentStripeFields,
         updateAppointmentReminder,
         addStaffNoteForClient,
         activeNotification,

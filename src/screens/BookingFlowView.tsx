@@ -11,6 +11,12 @@ import { BookingSuccessModal } from '../components/BookingSuccessModal';
 import { ExperienceSelectorModal } from '../components/ExperienceSelectorModal';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 import {
+  isStripeCheckoutConfigured,
+  createStripeCheckoutSession,
+  openStripeCheckoutUrl,
+  PENDING_STRIPE_APPOINTMENT_KEY,
+} from '../services/stripeService';
+import {
   getFreeStaffForInterval,
   getOccupiedSlots,
   isSalonOpenDay,
@@ -41,7 +47,8 @@ interface BookingFlowViewProps {
 type BookingStep = 1 | 2;
 
 export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }) => {
-  const { activeBranch, services, staff, appointments, createAppointment } = useApp();
+  const { activeBranch, services, staff, appointments, config, createAppointment, updateAppointmentStripeFields } = useApp();
+  const stripeReady = isStripeCheckoutConfigured(config);
 
   const isBarber = activeBranch === 'barber';
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.accent;
@@ -477,7 +484,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     );
     if (unchosenExp) {
       const rCount = unchosenExp.experienceConfig?.restaurants?.length || 1;
-      showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o respetivo menu.`);
+      showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o valor do voucher.`);
       setActiveExpModalService(unchosenExp);
       return;
     }
@@ -514,7 +521,12 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     setBookingModalVisible(true);
   };
 
-  const handleConfirmBooking = async (clientName: string, clientPhone: string, notes?: string) => {
+  const handleConfirmBooking = async (
+    clientName: string,
+    clientPhone: string,
+    notes?: string,
+    depositPercent: 50 | 100 = 50
+  ) => {
     const effectiveStaff = getEffectiveStaff();
     if (selectedServices.length === 0 || !effectiveStaff) return;
 
@@ -552,10 +564,50 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       selectedDate,
       selectedTimeSlot,
       bookingNotes,
-      expSelection
+      expSelection,
+      stripeReady && totalPrice > 0
+        ? { depositPercent, paymentStatus: 'pending' }
+        : { depositPercent }
     );
 
     setBookingModalVisible(false);
+
+    // Se a Stripe estiver ativa e o valor for > 0, inicia o Stripe Checkout
+    if (stripeReady && created.servicePrice > 0 && config.paymentApiBaseUrl) {
+      try {
+        const session = await createStripeCheckoutSession(config.paymentApiBaseUrl, {
+          appointmentId: created.id,
+          depositPercent,
+        });
+
+        await updateAppointmentStripeFields(created.id, {
+          stripeSessionId: session.sessionId,
+          depositPercent,
+          paymentStatus: 'pending',
+        });
+
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          try {
+            window.sessionStorage?.setItem(PENDING_STRIPE_APPOINTMENT_KEY, created.id);
+          } catch {
+            // ignore storage errors
+          }
+          await openStripeCheckoutUrl(session.checkoutUrl);
+          return;
+        }
+
+        // Mobile (iOS/Android): abre o modal de sucesso em background (com sync Firestore em tempo real) e abre o Checkout
+        setTimeout(() => setConfirmedBooking({ ...created, stripeSessionId: session.sessionId }), 200);
+        await openStripeCheckoutUrl(session.checkoutUrl);
+        return;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Erro ao abrir pagamento Stripe.';
+        showNotice(
+          `A marcação foi registada como pendente de pagamento, mas não foi possível abrir o Stripe Checkout agora (${msg}). Pode retomar o pagamento no ecrã seguinte.`
+        );
+      }
+    }
+
     if (Platform.OS === 'web') {
       setConfirmedBooking(created);
     } else {
@@ -799,7 +851,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                 );
                 if (unchosenExp) {
                   const rCount = unchosenExp.experienceConfig?.restaurants?.length || 1;
-                  showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o seu menu antes de continuar.`);
+                  showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o valor do voucher antes de continuar.`);
                   setActiveExpModalService(unchosenExp);
                   return;
                 }
@@ -1073,7 +1125,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
               🔒 Política de Privacidade Pública & Condições de Cancelamento
             </Text>
             <Text style={[styles.legalFooterSubText, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
-              Cancelamento gratuito até 24h antes • Pagamento presencial no salão • RGPD
+              Mín. 50% no agendamento • Cancelamento até 25h antes (após prazo sem reembolso) • RGPD
             </Text>
           </TouchableOpacity>
         </View>
@@ -1094,6 +1146,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
             ? experienceSelections[selectedServices.find(s => s.experienceConfig?.enabled)!.id]
             : undefined
         }
+        stripeEnabled={stripeReady}
         onConfirmBooking={handleConfirmBooking}
       />
 

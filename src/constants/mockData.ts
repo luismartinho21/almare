@@ -1,5 +1,32 @@
 import { Service, StaffMember, Appointment, BusinessConfig, RolePinsConfig, ExperienceRestaurant } from '../types';
 
+const DEFAULT_VOUCHER_OPTIONS = (prefix: string) => [
+  {
+    id: `${prefix}-v40`,
+    name: 'Voucher 40 €',
+    description: 'Voucher extra de 40 € para consumo livre na carta do restaurante parceiro.',
+    priceSupplement: 40,
+  },
+  {
+    id: `${prefix}-v60`,
+    name: 'Voucher 60 €',
+    description: 'Voucher extra de 60 € para jantar a dois no restaurante parceiro.',
+    priceSupplement: 60,
+  },
+  {
+    id: `${prefix}-v80`,
+    name: 'Voucher 80 €',
+    description: 'Voucher extra de 80 € para experiência gastronómica completa.',
+    priceSupplement: 80,
+  },
+  {
+    id: `${prefix}-v100`,
+    name: 'Voucher 100 €',
+    description: 'Voucher extra Premium de 100 € para jantar especial.',
+    priceSupplement: 100,
+  },
+];
+
 export const DEFAULT_ROMANCE_EXPERIENCE_RESTAURANTS: ExperienceRestaurant[] = [
   {
     id: 'rest-1',
@@ -7,23 +34,7 @@ export const DEFAULT_ROMANCE_EXPERIENCE_RESTAURANTS: ExperienceRestaurant[] = [
     cuisine: 'Mediterrânica & Marisco Nobre',
     location: 'Avenida Marginal, Frente ao Mar',
     description: 'Localização privilegiada com vista panorâmica sobre o oceano, mesas reservadas à luz de velas e ambiente intimista.',
-    menus: [
-      {
-        id: 'menu-1-1',
-        name: 'Menu Sinfonia do Mar',
-        description: 'Ostras frescas da Ria com vinagrete cítrico • Robalo selvagem grelhado sobre risotto de açafrão • Petit Gâteau de caramelo salgado com gelado artesanal.',
-      },
-      {
-        id: 'menu-1-2',
-        name: 'Menu Terra & Romance',
-        description: 'Carpaccio de novilho com trufa negra e parmesão 24 meses • Tornedó Rossini com puré aveludado de batata trufada • Fondant de chocolate belga com frutos vermelhos.',
-      },
-      {
-        id: 'menu-1-3',
-        name: 'Menu Vegetariano d\'Ouro',
-        description: 'Ceviche vegetal de palmito e manga • Raviolis artesanais de cogumelos selvagens com emulsão de salva • Mil-folhas crocante de baunilha Bourbon.',
-      },
-    ],
+    menus: DEFAULT_VOUCHER_OPTIONS('rest-1'),
   },
   {
     id: 'rest-2',
@@ -31,23 +42,7 @@ export const DEFAULT_ROMANCE_EXPERIENCE_RESTAURANTS: ExperienceRestaurant[] = [
     cuisine: 'Franco-Portuguesa de Autor',
     location: 'Largo do Palácio Real, Chiado',
     description: 'Salão nobre em palacete histórico do século XIX com jardim de inverno iluminado por candelabros e privacidade absoluta.',
-    menus: [
-      {
-        id: 'menu-2-1',
-        name: 'Menu Paixão em Paris',
-        description: 'Foie gras grelhado com redução de vinho do Porto • Magret de pato com puré de castanhas e citrinos • Crème Brûlée perfumada com lavanda francesa.',
-      },
-      {
-        id: 'menu-2-2',
-        name: 'Menu Segredos do Palácio',
-        description: 'Vieiras coradas com emulsão de espumante e caviar • Lombo de bacalhau confitado em azeite virgem com crosta de broa • Pavlova de frutos do bosque.',
-      },
-      {
-        id: 'menu-2-3',
-        name: 'Menu Jardim Botânico',
-        description: 'Creme aveludado de espargos verdes com azeite de trufa • Risotto cremoso de abóbora assada e queijo de cabra artesanal • Tarte Tatin caramelizada com gelado de baunilha.',
-      },
-    ],
+    menus: DEFAULT_VOUCHER_OPTIONS('rest-2'),
   },
   {
     id: 'rest-3',
@@ -55,23 +50,7 @@ export const DEFAULT_ROMANCE_EXPERIENCE_RESTAURANTS: ExperienceRestaurant[] = [
     cuisine: 'Ibérico Contemporâneo & Harmonização',
     location: 'Quinta dos Aromas, Sintra / Lisboa',
     description: 'Cave privada com lareira acesa, paredes de pedra rústica, castiçais e uma seleção de vinhos de reserva exclusiva.',
-    menus: [
-      {
-        id: 'menu-3-1',
-        name: 'Menu Reserva d\'Amor',
-        description: 'Tábua nobre de presunto Pata Negra e queijos curados com compota de figo • Bife da vazia maturada 45 dias na brasa • Torta quente de chocolate e avelãs tostadas.',
-      },
-      {
-        id: 'menu-3-2',
-        name: 'Menu Tesouros do Atlântico',
-        description: 'Polvo crocante confitado com batata-doce roxa • Arroz caldoso de lavagante com coentros frescos • Cheesecake desconstruído de frutos silvestres.',
-      },
-      {
-        id: 'menu-3-3',
-        name: 'Menu Jardins de Sintra',
-        description: 'Tártaro de abacate, manga e tomate da horta • Gnocchi caseiro com creme suave de queijo azul e nozes crocantes • Crumble morno de maçã reineta com canela.',
-      },
-    ],
+    menus: DEFAULT_VOUCHER_OPTIONS('rest-3'),
   },
 ];
 
@@ -102,6 +81,8 @@ export const INITIAL_BUSINESS_CONFIG: BusinessConfig = {
   multibancoEntity: '',
   multibancoReference: '',
   paymentHolder: 'Almare — Barbearia & Estética',
+  stripeEnabled: false,
+  paymentApiBaseUrl: '',
 };
 
 export const INITIAL_SERVICES: Service[] = [
@@ -171,15 +152,15 @@ export const INITIAL_SERVICES: Service[] = [
     branch: 'barber',
     category: 'Signature',
     name: 'ALMARE | Grand Romance Experience',
-    description: 'A derradeira experiência a dois: Ritual Almare exclusivo + Jantar romântico à escolha com menu incluído.',
-    longDescription: 'Uma jornada sensorial inesquecível para partilhar a dois. Inclui corte e styling de precisão, ritual completo de barba ou massagem craniana com toalha quente e aromaterapia. Para coroar o momento, inclui jantar romântico num dos nossos 3 restaurantes parceiros de topo, com menu completo exclusivo para o casal.',
+    description: 'A derradeira experiência a dois: Ritual Almare exclusivo + Jantar romântico em restaurante parceiro com voucher extra à escolha.',
+    longDescription: 'Uma jornada sensorial inesquecível para partilhar a dois. Inclui corte e styling de precisão, ritual completo de barba ou massagem craniana com toalha quente e aromaterapia. Para coroar o momento, escolha um dos nossos restaurantes parceiros de topo e o valor do voucher de jantar (extra que acresce ao valor total).',
     price: 195,
     durationMinutes: 120,
     iconName: '',
     experienceConfig: {
       enabled: true,
-      title: 'Jantar Romântico para Dois (1 de 3 Restaurantes Parceiros)',
-      instruction: 'Selecione 1 dos 3 restaurantes parceiros exclusivos Almare e, de seguida, escolha o menu pretendido para o casal:',
+      title: 'Jantar Romântico para Dois (Restaurante & Voucher Extra)',
+      instruction: 'Selecione 1 dos restaurantes parceiros exclusivos Almare e, de seguida, escolha o valor do voucher extra para o jantar:',
       restaurants: DEFAULT_ROMANCE_EXPERIENCE_RESTAURANTS,
     },
   },
@@ -361,15 +342,15 @@ export const INITIAL_SERVICES: Service[] = [
     branch: 'beauty',
     category: 'Signature',
     name: 'ALMARE | Grand Romance Experience',
-    description: 'A derradeira experiência a dois: Ritual Almare exclusivo + Jantar romântico à escolha com menu incluído.',
-    longDescription: 'Uma jornada sensorial inesquecível para partilhar a dois. Inclui sessão privada de Head-Spa Holístico duplo com cascata de água morna, aromaterapia botânica e Hydra-Facial Glow relaxante. Para coroar o momento, inclui jantar romântico num dos nossos 3 restaurantes parceiros de topo, com menu completo exclusivo para o casal.',
+    description: 'A derradeira experiência a dois: Ritual Almare exclusivo + Jantar romântico em restaurante parceiro com voucher extra à escolha.',
+    longDescription: 'Uma jornada sensorial inesquecível para partilhar a dois. Inclui sessão privada de Head-Spa Holístico duplo com cascata de água morna, aromaterapia botânica e Hydra-Facial Glow relaxante. Para coroar o momento, escolha um dos nossos restaurantes parceiros de topo e o valor do voucher de jantar (extra que acresce ao valor total).',
     price: 195,
     durationMinutes: 120,
     iconName: '',
     experienceConfig: {
       enabled: true,
-      title: 'Jantar Romântico para Dois (1 de 3 Restaurantes Parceiros)',
-      instruction: 'Selecione 1 dos 3 restaurantes parceiros exclusivos Almare e, de seguida, escolha o menu pretendido para o casal:',
+      title: 'Jantar Romântico para Dois (Restaurante & Voucher Extra)',
+      instruction: 'Selecione 1 dos restaurantes parceiros exclusivos Almare e, de seguida, escolha o valor do voucher extra para o jantar:',
       restaurants: DEFAULT_ROMANCE_EXPERIENCE_RESTAURANTS,
     },
   },

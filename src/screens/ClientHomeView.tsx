@@ -237,8 +237,6 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
           <TouchableOpacity
             style={styles.beautyCard}
             onPress={handleBeautyPress}
-            onLongPress={onOpenPinModal}
-            delayLongPress={1200}
             activeOpacity={0.88}
           >
             {/* Silhueta feminina de corpo inteiro */}
@@ -256,9 +254,16 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
               />
             </Animated.View>
 
-            {/* Conteúdo textual */}
+            {/* Conteúdo textual (manter premido apenas no título ALMARE 2.5s abre o PIN da equipa) */}
             <Animated.View style={[styles.cardContent, { opacity: beautyFrontContentOpacity }]}>
-              <Text style={styles.beautyTitle}>ALMARE</Text>
+              <TouchableOpacity
+                onPress={handleBeautyPress}
+                onLongPress={onOpenPinModal}
+                delayLongPress={2500}
+                activeOpacity={0.9}
+              >
+                <Text style={styles.beautyTitle}>ALMARE</Text>
+              </TouchableOpacity>
               <Text style={styles.beautySubtitle}>ESTÉTICA</Text>
               <View style={styles.beautyLine} />
             </Animated.View>
@@ -296,8 +301,6 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
           <TouchableOpacity
             style={styles.barberCard}
             onPress={handleBarberPress}
-            onLongPress={onOpenPinModal}
-            delayLongPress={1200}
             activeOpacity={0.88}
           >
             {/* Silhueta masculina de corpo inteiro */}
@@ -315,9 +318,16 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
               />
             </Animated.View>
 
-            {/* Conteúdo textual */}
+            {/* Conteúdo textual (manter premido apenas no título ALMARE 2.5s abre o PIN da equipa) */}
             <Animated.View style={[styles.cardContent, { opacity: barberFrontContentOpacity }]}>
-              <Text style={styles.barberTitle}>ALMARE</Text>
+              <TouchableOpacity
+                onPress={handleBarberPress}
+                onLongPress={onOpenPinModal}
+                delayLongPress={2500}
+                activeOpacity={0.9}
+              >
+                <Text style={styles.barberTitle}>ALMARE</Text>
+              </TouchableOpacity>
               <Text style={styles.barberSubtitle}>BARBEARIA</Text>
               <View style={styles.barberLine} />
             </Animated.View>

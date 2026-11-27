@@ -25,6 +25,7 @@ import { FinancialDashboard } from '../components/FinancialDashboard';
 import { ClientsDirectory } from '../components/ClientsDirectory';
 import { GestorBottomTabBar, GestorTabKey, getGestorTabMeta } from '../components/GestorBottomTabBar';
 import { GestorNewBookingBanner } from '../components/GestorNewBookingBanner';
+import { GestorProfileCard } from '../components/GestorProfileCard';
 import { compressImageFile } from '../utils/imageHelper';
 import {
   ExperienceConfigSection,
@@ -33,6 +34,8 @@ import {
 import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
 import { ZoneConfigSection } from '../components/ZoneConfigSection';
+import { CancelRefundModal } from '../components/CancelRefundModal';
+import { getStripePaymentBadgeInfo } from '../services/stripeService';
 import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
 const DEFAULT_BEAUTY_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200';
@@ -49,6 +52,7 @@ export const GestorBeautyView: React.FC = () => {
     appointments,
     updateAppointmentStatus,
     updateAppointmentPaymentStatus,
+    updateAppointmentStripeFields,
     config,
     staff,
     generateStaffPin,
@@ -69,6 +73,7 @@ export const GestorBeautyView: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<GestorTabKey>('agenda');
   const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
+  const [cancelTargetApp, setCancelTargetApp] = useState<Appointment | null>(null);
   const mainScrollRef = useRef<ScrollView>(null);
   const [dateFilter, setDateFilter] = useState<'today' | 'custom' | 'past' | 'future' | 'all'>('today');
   const [customDate, setCustomDate] = useState<string>(getTodayDateString());
@@ -388,7 +393,7 @@ export const GestorBeautyView: React.FC = () => {
     if (isExperience && (!expPersonalized || !expConfigDraft || expConfigDraft.restaurants.length === 0)) {
       Alert.alert(
         'Personalizar Experiência',
-        'Para guardar um serviço com Experiência Exclusiva, personalize primeiro os restaurantes parceiros e os respetivos menus.'
+        'Para guardar um serviço com Experiência Exclusiva, personalize primeiro os restaurantes parceiros e os respetivos valores de voucher.'
       );
       setExpEditorVisible(true);
       return;
@@ -1043,6 +1048,49 @@ export const GestorBeautyView: React.FC = () => {
                     <Text style={styles.priceDuration}>
                       {app.servicePrice} € • {app.serviceDuration} min • Data: {app.date}
                     </Text>
+                    {(() => {
+                      const stripeBadge = getStripePaymentBadgeInfo(app);
+                      if (!stripeBadge) return null;
+                      const badgeBg =
+                        stripeBadge.tone === 'paid'
+                          ? '#D1FAE5'
+                          : stripeBadge.tone === 'deposit_paid'
+                          ? '#E0F2FE'
+                          : stripeBadge.tone === 'refunded'
+                          ? '#F3E8FF'
+                          : '#FEF3C7';
+                      const badgeColor =
+                        stripeBadge.tone === 'paid'
+                          ? '#047857'
+                          : stripeBadge.tone === 'deposit_paid'
+                          ? '#0369A1'
+                          : stripeBadge.tone === 'refunded'
+                          ? '#7E22CE'
+                          : '#B45309';
+                      return (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                          <View
+                            style={{
+                              paddingHorizontal: 8,
+                              paddingVertical: 3,
+                              borderRadius: 6,
+                              backgroundColor: badgeBg,
+                              borderWidth: 1,
+                              borderColor: badgeColor,
+                            }}
+                          >
+                            <Text style={{ fontSize: 10, fontWeight: '900', color: badgeColor }}>
+                              {stripeBadge.label}
+                            </Text>
+                          </View>
+                          {stripeBadge.remainingLabel ? (
+                            <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#4B5563' }}>
+                              • {stripeBadge.remainingLabel}
+                            </Text>
+                          ) : null}
+                        </View>
+                      );
+                    })()}
                     {app.experienceSelection ? (
                       <View style={{ marginTop: 6, padding: 9, borderRadius: 8, backgroundColor: '#FFF9EC', borderWidth: 1, borderColor: app.experiencePaymentStatus === 'client_reported_paid' ? '#0284C7' : '#D4AF37' }}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
@@ -1090,7 +1138,7 @@ export const GestorBeautyView: React.FC = () => {
                           </View>
                         </View>
                         <Text style={{ fontSize: 11, color: '#374151', marginTop: 2 }}>
-                          Menu Selecionado: {app.experienceSelection.menuName}
+                          Voucher Selecionado: {app.experienceSelection.menuName}
                         </Text>
 
                         {/* Botões de controlo rápido do pagamento NIB/IBAN ou Entidade/Referência */}
@@ -1189,7 +1237,7 @@ export const GestorBeautyView: React.FC = () => {
                     {app.status !== 'cancelled' && (
                       <TouchableOpacity
                         style={styles.cancelBtn}
-                        onPress={() => updateAppointmentStatus(app.id, 'cancelled')}
+                        onPress={() => setCancelTargetApp(app)}
                       >
                         <Text style={styles.cancelBtnText}>Cancelar</Text>
                       </TouchableOpacity>
@@ -1199,6 +1247,21 @@ export const GestorBeautyView: React.FC = () => {
                 );
               })
             )}
+
+            <CancelRefundModal
+              visible={Boolean(cancelTargetApp)}
+              appointment={cancelTargetApp}
+              variant="beauty"
+              paymentApiBaseUrl={config.paymentApiBaseUrl}
+              onCancelWithoutRefund={async target => {
+                await updateAppointmentStatus(target.id, 'cancelled');
+              }}
+              onRefundSuccess={async target => {
+                await updateAppointmentStripeFields(target.id, { paymentStatus: 'refunded' });
+                await updateAppointmentStatus(target.id, 'cancelled');
+              }}
+              onClose={() => setCancelTargetApp(null)}
+            />
           </View>
         )}
 
@@ -1278,7 +1341,7 @@ export const GestorBeautyView: React.FC = () => {
                         </Text>
                         {item.experienceConfig.restaurants.map(r => (
                           <Text key={r.id} style={{ fontSize: 10, color: '#374151', marginTop: 2 }}>
-                            • {r.name} ({r.menus.length} menus)
+                            • {r.name} ({r.menus.length} vouchers)
                           </Text>
                         ))}
                       </View>
@@ -1336,6 +1399,9 @@ export const GestorBeautyView: React.FC = () => {
 
         {activeTab === 'staff' && (
           <View>
+            {/* Perfil & Código de Acesso da própria Gestora Beauty */}
+            <GestorProfileCard branch="beauty" />
+
             <View style={styles.servicesHeaderRow}>
               <View style={{ flex: 1, marginRight: 8 }}>
                 <Text style={styles.sectionTitle}>Equipa Beauty & Spa ({beautyStaff.length})</Text>

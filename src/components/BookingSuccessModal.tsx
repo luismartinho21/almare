@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,10 +9,18 @@ import {
   Linking,
   ScrollView,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { Appointment } from '../types';
 import { useApp } from '../context/AppContext';
 import { Theme } from '../constants/theme';
+import { subscribeToSingleAppointment } from '../services/firebaseService';
+import {
+  isStripeCheckoutConfigured,
+  createStripeCheckoutSession,
+  openStripeCheckoutUrl,
+  calculateDepositBreakdown,
+} from '../services/stripeService';
 import {
   getTwoHoursBeforeDateTime,
   formatTimeHHMM,
@@ -34,20 +42,80 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
   appointment,
   onClose,
 }) => {
-  const { config, appointments, updateAppointmentReminder, updateAppointmentPaymentStatus } = useApp();
+  const { config, appointments, cloudConnected, updateAppointmentReminder, updateAppointmentPaymentStatus, updateAppointmentStripeFields } = useApp();
   const [reminderActive, setReminderActive] = useState<boolean>(true);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [showCalendarMenu, setShowCalendarMenu] = useState<boolean>(false);
   const [copiedPaymentField, setCopiedPaymentField] = useState<'iban' | 'nib' | 'entity' | 'ref' | null>(null);
   const [markingPaidLoading, setMarkingPaidLoading] = useState<boolean>(false);
+  const [cloudLiveAppointment, setCloudLiveAppointment] = useState<Appointment | null>(null);
+  const [resumingStripe, setResumingStripe] = useState<boolean>(false);
+  const [stripeError, setStripeError] = useState<string | null>(null);
+
+  // Subscrição em tempo real ao documento específico no Firestore (reflete webhook Stripe em <1s mesmo em Modo Cliente)
+  useEffect(() => {
+    if (!visible || !appointment?.id || !cloudConnected) {
+      return;
+    }
+    const unsub = subscribeToSingleAppointment(appointment.id, docData => {
+      if (docData) {
+        setCloudLiveAppointment(docData);
+      }
+    });
+    return () => {
+      if (unsub) unsub();
+    };
+  }, [visible, appointment?.id, cloudConnected]);
 
   if (!appointment) return null;
 
-  // Sincroniza estado de pagamento em tempo real da marcação
-  const liveAppointment = appointments.find(a => a.id === appointment.id) || appointment;
+  // Sincroniza estado de pagamento em tempo real da marcação (Firestore direto > lista local > prop inicial)
+  const matchingCloudApp =
+    cloudLiveAppointment && cloudLiveAppointment.id === appointment.id
+      ? cloudLiveAppointment
+      : null;
+  const liveAppointment =
+    matchingCloudApp ||
+    appointments.find(a => a.id === appointment.id) ||
+    appointment;
   const isExperience = Boolean(liveAppointment.experienceSelection);
   const paymentStatus = liveAppointment.experiencePaymentStatus || (isExperience ? 'pending' : undefined);
   const isClientMarkedPaid = paymentStatus === 'client_reported_paid' || paymentStatus === 'paid';
+
+  // Estado Stripe (pré-pagamento online 50% / 100%)
+  const stripeStatus = liveAppointment.paymentStatus;
+  const stripeReady = isStripeCheckoutConfigured(config);
+  const showStripeCard = Boolean(stripeStatus) || stripeReady;
+  const chosenDepositPercent: 50 | 100 = liveAppointment.depositPercent === 100 ? 100 : 50;
+  const depositCalc = calculateDepositBreakdown(liveAppointment.servicePrice, chosenDepositPercent);
+  const amountPaidOnline =
+    typeof liveAppointment.amountPaid === 'number' ? liveAppointment.amountPaid : 0;
+  const remainingAfterOnline = Math.max(0, liveAppointment.servicePrice - amountPaidOnline);
+  const isStripePaid = stripeStatus === 'paid' || stripeStatus === 'deposit_paid';
+  const isStripePending = stripeStatus === 'pending' || (!stripeStatus && stripeReady);
+
+  const handleResumeStripePayment = async (percentOverride?: 50 | 100) => {
+    if (!config.paymentApiBaseUrl) return;
+    setStripeError(null);
+    setResumingStripe(true);
+    try {
+      const targetPercent = percentOverride || chosenDepositPercent;
+      const session = await createStripeCheckoutSession(config.paymentApiBaseUrl, {
+        appointmentId: liveAppointment.id,
+        depositPercent: targetPercent,
+      });
+      await updateAppointmentStripeFields(liveAppointment.id, {
+        stripeSessionId: session.sessionId,
+        depositPercent: targetPercent,
+        paymentStatus: 'pending',
+      });
+      await openStripeCheckoutUrl(session.checkoutUrl);
+    } catch (err: unknown) {
+      setStripeError(err instanceof Error ? err.message : 'Erro ao retomar pagamento Stripe.');
+    } finally {
+      setResumingStripe(false);
+    }
+  };
 
   const isBarber = liveAppointment.branch === 'barber';
   const shopName = isBarber ? config.barberShopName : config.beautyShopName;
@@ -91,7 +159,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
 
   const handleSendExperienceProofWhatsApp = () => {
     const restName = liveAppointment.experienceSelection?.restaurantName || 'Restaurante Parceiro';
-    const menuName = liveAppointment.experienceSelection?.menuName || 'Menu Selecionado';
+    const menuName = liveAppointment.experienceSelection?.menuName || 'Voucher Selecionado';
     const msg = encodeURIComponent(
       `Olá ${shopName}! ✨ Fiz a reserva da ${liveAppointment.serviceName} para o dia ${appointmentDatePT} às ${liveAppointment.timeSlot} em nome de ${liveAppointment.clientName} (Restaurante: ${restName} • ${menuName}).\n\nEnvio por aqui o comprovativo de pagamento por NIB/IBAN ou Entidade/Referência (${liveAppointment.servicePrice.toFixed(2)} €) para validação final.`
     );
@@ -253,7 +321,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                       {appointment.experienceSelection.restaurantName}
                     </Text>
                     <Text style={[styles.valueSmall, isBarber ? styles.valueSmallBarber : styles.valueSmallBeauty, { textAlign: 'right', marginTop: 2 }]}>
-                      Menu: {appointment.experienceSelection.menuName}
+                      Voucher: {appointment.experienceSelection.menuName}
                     </Text>
                   </View>
                 </View>
@@ -272,10 +340,123 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                   {shopAddress}
                 </Text>
               </View>
+
+              <View style={styles.ticketRow}>
+                <Text style={styles.label}>Pagamento:</Text>
+                <Text style={[styles.valueSmall, isBarber ? styles.valueSmallBarber : styles.valueSmallBeauty]}>
+                  Mínimo 50% ({(appointment.servicePrice * 0.5).toFixed(2)} €) no agendamento
+                </Text>
+              </View>
+
+              <View style={styles.ticketRow}>
+                <Text style={styles.label}>Cancelamento:</Text>
+                <Text style={[styles.valueSmall, isBarber ? styles.valueSmallBarber : styles.valueSmallBeauty]}>
+                  Até 25h antes c/ reembolso (após prazo, não reembolsado)
+                </Text>
+              </View>
             </View>
 
+            {/* ESTADO DO PRÉ-PAGAMENTO STRIPE EM TEMPO REAL (FIRESTORE) */}
+            {showStripeCard && liveAppointment.servicePrice > 0 && (
+              <View
+                style={[
+                  styles.reminderCard,
+                  {
+                    backgroundColor: isStripePaid
+                      ? isBarber
+                        ? '#10261D'
+                        : '#ECFDF5'
+                      : stripeStatus === 'refunded'
+                      ? isBarber
+                        ? '#231D2B'
+                        : '#F3E8FF'
+                      : isBarber
+                      ? '#251E12'
+                      : '#FFFBEB',
+                    borderColor: isStripePaid
+                      ? '#10B981'
+                      : stripeStatus === 'refunded'
+                      ? '#A855F7'
+                      : '#F59E0B',
+                    borderWidth: 1.5,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.reminderCardTitle,
+                    {
+                      color: isStripePaid
+                        ? '#10B981'
+                        : stripeStatus === 'refunded'
+                        ? '#A855F7'
+                        : '#F59E0B',
+                    },
+                  ]}
+                >
+                  {stripeStatus === 'paid'
+                    ? `✅ PAGO 100% (${(amountPaidOnline || liveAppointment.servicePrice).toFixed(2)} €)`
+                    : stripeStatus === 'deposit_paid'
+                    ? `✅ SINAL 50% PAGO (${amountPaidOnline.toFixed(2)} €)`
+                    : stripeStatus === 'refunded'
+                    ? '↺ REEMBOLSADO VIA STRIPE'
+                    : '⏳ A AGUARDAR PAGAMENTO ONLINE'}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.reminderCardSub,
+                    isBarber ? styles.reminderCardSubBarber : styles.reminderCardSubBeauty,
+                    { lineHeight: 16, marginTop: 4 },
+                  ]}
+                >
+                  {stripeStatus === 'paid'
+                    ? 'O valor total foi liquidado online com sucesso. Não tem nada a pagar no salão.'
+                    : stripeStatus === 'deposit_paid'
+                    ? `Sinal confirmado via Stripe! Restante a pagar presencialmente no salão: ${remainingAfterOnline.toFixed(2)} €.`
+                    : stripeStatus === 'refunded'
+                    ? 'O valor pago online foi reembolsado para o seu método de pagamento original.'
+                    : `Pré-pagamento selecionado: ${chosenDepositPercent}% (${depositCalc.amountNow.toFixed(2)} €)${
+                        chosenDepositPercent === 50
+                          ? ` • Restantes ${depositCalc.remainingAtSalon.toFixed(2)} € no salão.`
+                          : ' • Total online.'
+                      } O estado atualiza automaticamente assim que concluir o pagamento.`}
+                </Text>
+
+                {stripeError ? (
+                  <Text style={{ color: '#EF4444', fontSize: 11, fontWeight: '700', marginTop: 6 }}>
+                    {stripeError}
+                  </Text>
+                ) : null}
+
+                {isStripePending && stripeReady && (
+                  <TouchableOpacity
+                    style={{
+                      marginTop: 10,
+                      backgroundColor: '#635BFF',
+                      paddingVertical: 11,
+                      paddingHorizontal: 14,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                    }}
+                    onPress={() => handleResumeStripePayment()}
+                    disabled={resumingStripe}
+                    activeOpacity={0.85}
+                  >
+                    {resumingStripe ? (
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                    ) : (
+                      <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' }}>
+                        💳 Retomar Pagamento ({depositCalc.amountNow.toFixed(2)} €)
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
             {/* CONCIERGE VIP PAYMENT CARD FOR EXPERIENCES (NIB/IBAN OU ENTIDADE & REFERÊNCIA) */}
-            {liveAppointment.experienceSelection && (
+            {liveAppointment.experienceSelection && !isStripePaid && (
               <View
                 style={[
                   styles.reminderCard,
@@ -296,7 +477,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                 >
                   {isClientMarkedPaid
                     ? '✅ PAGAMENTO INDICADO PELO CLIENTE'
-                    : '💳 PAGAMENTO POR NIB/IBAN OU ENTIDADE E REFERÊNCIA (ATÉ 24H ANTES)'}
+                    : '💳 PRÉ-PAGAMENTO (MÍN. 50% NO AGENDAMENTO • ATÉ 25H ANTES)'}
                 </Text>
 
                 {isClientMarkedPaid ? (

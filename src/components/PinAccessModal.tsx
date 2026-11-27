@@ -79,7 +79,7 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
         onClose();
       }, 500);
     } else if (enteredPin === pins.gestorBarberPin) {
-      setSuccessMsg('Acesso concedido: Gestor Barber');
+      setSuccessMsg(`Bem-vindo, ${config.gestorBarberProfile?.name || 'Gestor Barber'}!`);
       setTimeout(() => {
         setCurrentStaffId(null);
         setActiveBranch('barber');
@@ -87,7 +87,7 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
         onClose();
       }, 500);
     } else if (enteredPin === pins.gestorBeautyPin) {
-      setSuccessMsg('Acesso concedido: Gestor Beauty');
+      setSuccessMsg(`Bem-vinda, ${config.gestorBeautyProfile?.name || 'Gestor Beauty'}!`);
       setTimeout(() => {
         setCurrentStaffId(null);
         setActiveBranch('beauty');

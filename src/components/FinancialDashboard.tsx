@@ -14,6 +14,60 @@ import { getTodayDateString, getOffsetDateString } from '../utils/scheduleHelper
 
 export type RevenuePeriodFilter = 'all' | 'today' | 'week' | 'month';
 export type RevenueBranchFilter = 'all' | 'barber' | 'beauty';
+export type HistoryGroupMode = 'month' | 'week' | 'day';
+
+const MONTH_NAMES_PT = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+const WEEKDAY_NAMES_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+const formatDateShortPt = (dateStr: string): string => {
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return dateStr;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+};
+
+const formatMonthLabelPt = (ym: string): string => {
+  const [year, month] = ym.split('-').map(Number);
+  const name = MONTH_NAMES_PT[(month || 1) - 1] || ym;
+  return `${name} ${year || ''}`.trim();
+};
+
+const getWeekBucketInfo = (dateStr: string): { key: string; label: string } => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0);
+  const dayOfWeek = dt.getDay(); // 0=Dom..6=Sáb
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(dt);
+  monday.setDate(dt.getDate() + diffToMonday);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const key = `${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`;
+  const label = `Semana ${pad(monday.getDate())}/${pad(monday.getMonth() + 1)} – ${pad(sunday.getDate())}/${pad(sunday.getMonth() + 1)}/${sunday.getFullYear()}`;
+  return { key, label };
+};
+
+const formatDayLabelPt = (dateStr: string, todayStr: string): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0);
+  const wd = WEEKDAY_NAMES_PT[dt.getDay()] || '';
+  const base = `${formatDateShortPt(dateStr)} (${wd})`;
+  return dateStr === todayStr ? `${base} • Hoje` : base;
+};
 
 const parseTimestampMs = (iso?: string): number | null => {
   if (!iso) return null;
@@ -48,6 +102,8 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
   const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriodFilter>('month');
   const [revenueBranch, setRevenueBranch] = useState<RevenueBranchFilter>(initialBranch);
   const [revenueSearch, setRevenueSearch] = useState<string>('');
+  const [historyMode, setHistoryMode] = useState<HistoryGroupMode>('month');
+  const [expandedHistoryKey, setExpandedHistoryKey] = useState<string | null>(null);
   const [resetModalVisible, setResetModalVisible] = useState<boolean>(false);
   const [isResetting, setIsResetting] = useState<boolean>(false);
 
@@ -259,6 +315,159 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
     };
   }, [filteredCompletedAppointments, allCompletedAppointments, activeBranch, todayStr]);
 
+  // 4. Resumo Diário de Hoje: Pendente (confirmadas por concluir hoje) vs. Concluído Hoje
+  const dailySummary = useMemo(() => {
+    const todayPendingApps = appointments.filter(a => {
+      if (a.status !== 'confirmed') return false;
+      if (a.date !== todayStr) return false;
+      if (activeBranch !== 'all' && a.branch !== activeBranch) return false;
+      return true;
+    });
+    const pendingRevenue = todayPendingApps.reduce((sum, a) => sum + (a.servicePrice || 0), 0);
+    const pendingCount = todayPendingApps.length;
+    const completedRevenue = revenueMetrics.todayRevenue;
+    const completedCount = revenueMetrics.todayCount;
+    return {
+      pendingRevenue,
+      pendingCount,
+      completedRevenue,
+      completedCount,
+      forecastRevenue: completedRevenue + pendingRevenue,
+      totalTodayCount: completedCount + pendingCount,
+    };
+  }, [appointments, todayStr, activeBranch, revenueMetrics.todayRevenue, revenueMetrics.todayCount]);
+
+  // 4B. Desdobramento Pagamentos Online (Stripe) vs. Restante Presencial no Salão
+  const paymentSplitMetrics = useMemo(() => {
+    const activeCycleApps = appointments.filter(a => {
+      if (a.status === 'cancelled' || a.isExperiencePartnerSlot) return false;
+      if (!a.date || !a.date.startsWith(currentMonthStr)) return false;
+      if (activeBranch !== 'all' && a.branch !== activeBranch) return false;
+      return true;
+    });
+
+    const getPaidOnline = (a: (typeof activeCycleApps)[number]) => {
+      if (a.paymentStatus !== 'deposit_paid' && a.paymentStatus !== 'paid') return 0;
+      if (typeof a.amountPaid === 'number' && a.amountPaid > 0) return a.amountPaid;
+      return a.paymentStatus === 'paid' ? a.servicePrice || 0 : (a.servicePrice || 0) * 0.5;
+    };
+
+    let onlineReceivedMonth = 0;
+    let onlinePaidCount = 0;
+    let inSalonRemainingMonth = 0;
+    let onlineReceivedToday = 0;
+    let inSalonRemainingToday = 0;
+
+    for (const app of activeCycleApps) {
+      const paidOnline = Math.min(app.servicePrice || 0, getPaidOnline(app));
+      const remainingSalon = Math.max(0, (app.servicePrice || 0) - paidOnline);
+      if (paidOnline > 0) {
+        onlineReceivedMonth += paidOnline;
+        onlinePaidCount += 1;
+      }
+      inSalonRemainingMonth += remainingSalon;
+
+      if (app.date === todayStr) {
+        onlineReceivedToday += paidOnline;
+        inSalonRemainingToday += remainingSalon;
+      }
+    }
+
+    return {
+      onlineReceivedMonth,
+      onlinePaidCount,
+      inSalonRemainingMonth,
+      onlineReceivedToday,
+      inSalonRemainingToday,
+    };
+  }, [appointments, currentMonthStr, activeBranch, todayStr]);
+
+  // 5. Histórico Financeiro Completo (NUNCA apagado pela reposição manual ou mensal)
+  const fullHistoryData = useMemo(() => {
+    const allHistoricalCompleted = appointments.filter(a => {
+      if (a.status !== 'completed') return false;
+      if (!a.date) return false;
+      if (activeBranch !== 'all' && a.branch !== activeBranch) return false;
+      return true;
+    });
+
+    const grandTotal = allHistoricalCompleted.reduce((sum, a) => sum + (a.servicePrice || 0), 0);
+    const grandCount = allHistoricalCompleted.length;
+
+    type Bucket = {
+      key: string;
+      label: string;
+      total: number;
+      count: number;
+      barberTotal: number;
+      beautyTotal: number;
+      staffTotals: Record<string, { name: string; count: number; total: number }>;
+    };
+
+    const buckets = new Map<string, Bucket>();
+
+    for (const app of allHistoricalCompleted) {
+      let key: string;
+      let label: string;
+
+      if (historyMode === 'month') {
+        key = app.date.substring(0, 7); // YYYY-MM
+        label = formatMonthLabelPt(key);
+      } else if (historyMode === 'week') {
+        const info = getWeekBucketInfo(app.date);
+        key = info.key;
+        label = info.label;
+      } else {
+        key = app.date; // YYYY-MM-DD
+        label = formatDayLabelPt(app.date, todayStr);
+      }
+
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          key,
+          label,
+          total: 0,
+          count: 0,
+          barberTotal: 0,
+          beautyTotal: 0,
+          staffTotals: {},
+        };
+        buckets.set(key, bucket);
+      }
+
+      const price = app.servicePrice || 0;
+      bucket.total += price;
+      bucket.count += 1;
+      if (app.branch === 'barber') {
+        bucket.barberTotal += price;
+      } else {
+        bucket.beautyTotal += price;
+      }
+
+      const staffKey = app.staffId || app.staffName || 'Equipa';
+      if (!bucket.staffTotals[staffKey]) {
+        bucket.staffTotals[staffKey] = {
+          name: app.staffName || 'Equipa',
+          count: 0,
+          total: 0,
+        };
+      }
+      bucket.staffTotals[staffKey].count += 1;
+      bucket.staffTotals[staffKey].total += price;
+    }
+
+    const sortedBuckets = Array.from(buckets.values()).sort((a, b) =>
+      b.key.localeCompare(a.key)
+    );
+
+    return {
+      grandTotal,
+      grandCount,
+      buckets: sortedBuckets,
+    };
+  }, [appointments, activeBranch, historyMode, todayStr]);
+
   return (
     <View style={styles.container}>
       {/* Live Sync Real-time Banner + Reset Controls */}
@@ -295,6 +504,104 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
             Última reposição manual ({resetScopeLabel}): {formatResetDatePt(activeManualResetIso)}
           </Text>
         ) : null}
+      </View>
+
+      {/* Resumo Diário de Hoje: Concluído vs. Pendente das Marcações */}
+      <View style={[styles.sectionCard, isBeauty && styles.sectionCardBeauty]}>
+        <View style={styles.dailyHeaderRow}>
+          <Text style={[styles.sectionTitle, { marginBottom: 0 }, isBeauty && { color: '#3B1C26' }]}>
+            Resumo Diário ({formatDateShortPt(todayStr)})
+          </Text>
+          <Text style={[styles.dailyTotalCount, isBeauty && { color: '#6B7280' }]}>
+            {dailySummary.totalTodayCount} {dailySummary.totalTodayCount === 1 ? 'marcação' : 'marcações'}
+          </Text>
+        </View>
+
+        <View style={styles.dailyGrid}>
+          <View style={[styles.dailyBox, isBeauty ? styles.dailyBoxBeauty : styles.dailyBoxDark, { borderColor: 'rgba(16,185,129,0.45)' }]}>
+            <Text style={[styles.dailyBoxLabel, { color: '#10B981' }]}>CONCLUÍDO</Text>
+            <Text style={[styles.dailyBoxValue, { color: '#10B981' }]}>
+              {dailySummary.completedRevenue.toFixed(2)} €
+            </Text>
+            <Text style={[styles.dailyBoxSub, isBeauty && { color: '#4B5563' }]}>
+              {dailySummary.completedCount} concluída{dailySummary.completedCount === 1 ? '' : 's'}
+            </Text>
+          </View>
+
+          <View style={[styles.dailyBox, isBeauty ? styles.dailyBoxBeauty : styles.dailyBoxDark, { borderColor: 'rgba(245,158,11,0.45)' }]}>
+            <Text style={[styles.dailyBoxLabel, { color: '#F59E0B' }]}>PENDENTE</Text>
+            <Text style={[styles.dailyBoxValue, { color: '#F59E0B' }]}>
+              {dailySummary.pendingRevenue.toFixed(2)} €
+            </Text>
+            <Text style={[styles.dailyBoxSub, isBeauty && { color: '#4B5563' }]}>
+              {dailySummary.pendingCount} por concluir
+            </Text>
+          </View>
+
+          <View style={[styles.dailyBox, isBeauty ? styles.dailyBoxBeauty : styles.dailyBoxDark, { borderColor: isBeauty ? '#D4AF37' : 'rgba(226,183,85,0.45)' }]}>
+            <Text style={[styles.dailyBoxLabel, { color: isBeauty ? '#996515' : '#E2B755' }]}>PREVISÃO</Text>
+            <Text style={[styles.dailyBoxValue, { color: isBeauty ? '#996515' : '#E2B755' }]}>
+              {dailySummary.forecastRevenue.toFixed(2)} €
+            </Text>
+            <Text style={[styles.dailyBoxSub, isBeauty && { color: '#4B5563' }]}>
+              total do dia
+            </Text>
+          </View>
+        </View>
+
+        {/* Online (Stripe) vs. Presencial no Salão */}
+        <View
+          style={{
+            marginTop: 10,
+            paddingTop: 10,
+            borderTopWidth: 1,
+            borderTopColor: isBeauty ? '#F3E8C8' : '#2A2A35',
+            flexDirection: 'row',
+            gap: 8,
+          }}
+        >
+          <View
+            style={{
+              flex: 1,
+              borderRadius: 10,
+              padding: 10,
+              backgroundColor: isBeauty ? '#EEF2FF' : 'rgba(99, 91, 255, 0.14)',
+              borderWidth: 1,
+              borderColor: isBeauty ? '#C7D2FE' : 'rgba(99, 91, 255, 0.45)',
+            }}
+          >
+            <Text style={{ fontSize: 9.5, fontWeight: '900', color: isBeauty ? '#4338CA' : '#A5B4FC', letterSpacing: 0.4 }}>
+              💳 RECEBIDO ONLINE (STRIPE)
+            </Text>
+            <Text style={{ fontSize: 15, fontWeight: '900', color: isBeauty ? '#312E81' : '#FFFFFF', marginTop: 2 }}>
+              {paymentSplitMetrics.onlineReceivedMonth.toFixed(2)} €
+            </Text>
+            <Text style={{ fontSize: 10, color: isBeauty ? '#4338CA' : '#C7D2FE', marginTop: 2 }}>
+              Hoje: {paymentSplitMetrics.onlineReceivedToday.toFixed(2)} € • {paymentSplitMetrics.onlinePaidCount} sinal(is)
+            </Text>
+          </View>
+
+          <View
+            style={{
+              flex: 1,
+              borderRadius: 10,
+              padding: 10,
+              backgroundColor: isBeauty ? '#FFFBEB' : 'rgba(212, 175, 55, 0.1)',
+              borderWidth: 1,
+              borderColor: isBeauty ? '#FDE68A' : 'rgba(212, 175, 55, 0.35)',
+            }}
+          >
+            <Text style={{ fontSize: 9.5, fontWeight: '900', color: isBeauty ? '#92400E' : '#E2B755', letterSpacing: 0.4 }}>
+              🏪 RESTANTE NO SALÃO
+            </Text>
+            <Text style={{ fontSize: 15, fontWeight: '900', color: isBeauty ? '#78350F' : '#FFFFFF', marginTop: 2 }}>
+              {paymentSplitMetrics.inSalonRemainingMonth.toFixed(2)} €
+            </Text>
+            <Text style={{ fontSize: 10, color: isBeauty ? '#92400E' : '#D4D4D8', marginTop: 2 }}>
+              Hoje: {paymentSplitMetrics.inSalonRemainingToday.toFixed(2)} € presencial
+            </Text>
+          </View>
+        </View>
       </View>
 
       {/* 4 Main Financial KPI Cards */}
@@ -617,6 +924,20 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                   <Text style={[styles.receiptStaff, isBeauty && { color: '#4B5563' }]}>
                     Profissional: {app.staffName}
                   </Text>
+                  {(app.paymentStatus === 'deposit_paid' || app.paymentStatus === 'paid') && (
+                    <Text
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: '800',
+                        color: isBeauty ? '#4338CA' : '#A5B4FC',
+                        marginTop: 2,
+                      }}
+                    >
+                      {app.paymentStatus === 'paid'
+                        ? `💳 Stripe 100% Online (${(app.amountPaid ?? app.servicePrice).toFixed(2)} €)`
+                        : `💳 Stripe Sinal: ${(app.amountPaid ?? app.servicePrice * 0.5).toFixed(2)} € • Salão: ${Math.max(0, app.servicePrice - (app.amountPaid ?? app.servicePrice * 0.5)).toFixed(2)} €`}
+                    </Text>
+                  )}
                   {app.notes ? (
                     <Text style={[styles.receiptNotes, isBeauty && { color: '#996515' }]}>
                       Nota: &quot;{app.notes}&quot;
@@ -632,6 +953,129 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
               </View>
             </View>
           ))
+        )}
+      </View>
+
+      {/* Histórico Financeiro Completo (Por Mês, Semana e Dia — Preservado após Reposição) */}
+      <View style={[styles.sectionCard, isBeauty && styles.sectionCardBeauty]}>
+        <View style={styles.receiptHeaderRow}>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={[styles.sectionTitle, isBeauty && { color: '#3B1C26' }]}>
+              Histórico Financeiro Completo
+            </Text>
+            <Text style={[styles.sectionSub, isBeauty && { color: '#6B7280' }]}>
+              Mantém-se sempre guardado por mês, semana e dia — mesmo após repor as finanças
+            </Text>
+          </View>
+          <View style={[styles.totalBadgeBox, isBeauty && styles.totalBadgeBoxBeauty]}>
+            <Text style={[styles.totalBadgeText, isBeauty && { color: '#996515' }]}>
+              {fullHistoryData.grandTotal.toFixed(2)} €
+            </Text>
+          </View>
+        </View>
+
+        {/* Seletor: Por Mês | Por Semana | Por Dia */}
+        <View style={styles.historyModeRow}>
+          {(
+            [
+              { id: 'month', label: 'Por Mês' },
+              { id: 'week', label: 'Por Semana' },
+              { id: 'day', label: 'Por Dia' },
+            ] as { id: HistoryGroupMode; label: string }[]
+          ).map(tab => {
+            const active = historyMode === tab.id;
+            return (
+              <TouchableOpacity
+                key={tab.id}
+                style={[
+                  styles.historyModeBtn,
+                  isBeauty && styles.historyModeBtnBeauty,
+                  active && (isBeauty ? styles.filterChipActiveBeauty : styles.filterChipActive),
+                ]}
+                onPress={() => {
+                  setHistoryMode(tab.id);
+                  setExpandedHistoryKey(null);
+                }}
+                activeOpacity={0.75}
+              >
+                <Text
+                  style={[
+                    styles.historyModeBtnText,
+                    isBeauty && { color: '#4B5563' },
+                    active && (isBeauty ? styles.filterChipTextActiveBeauty : styles.filterChipTextActive),
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {fullHistoryData.buckets.length === 0 ? (
+          <View style={[styles.emptyStateBox, isBeauty && styles.emptyStateBoxBeauty]}>
+            <Text style={[styles.emptyStateTitle, isBeauty && { color: '#1F2937' }]}>
+              Sem registos no histórico ainda
+            </Text>
+            <Text style={[styles.emptyStateSub, isBeauty && { color: '#6B7280' }]}>
+              Todas as marcações concluídas ficam automaticamente arquivadas aqui por mês, semana e dia.
+            </Text>
+          </View>
+        ) : (
+          fullHistoryData.buckets.map(bucket => {
+            const isExpanded = expandedHistoryKey === bucket.key;
+            const avg = bucket.count > 0 ? bucket.total / bucket.count : 0;
+            const staffRows = Object.values(bucket.staffTotals).sort((a, b) => b.total - a.total);
+
+            return (
+              <TouchableOpacity
+                key={bucket.key}
+                style={[styles.historyRowCard, isBeauty && styles.historyRowCardBeauty]}
+                onPress={() => setExpandedHistoryKey(isExpanded ? null : bucket.key)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.historyRowTop}>
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={[styles.historyRowTitle, isBeauty && { color: '#111827' }]}>
+                      {bucket.label}
+                    </Text>
+                    <Text style={[styles.historyRowSub, isBeauty && { color: '#6B7280' }]}>
+                      {bucket.count} {bucket.count === 1 ? 'atendimento' : 'atendimentos'} • Ticket médio: {avg.toFixed(2)} €
+                    </Text>
+                    {!lockBranch && (
+                      <Text style={[styles.historyRowBranchSplit, isBeauty && { color: '#4B5563' }]}>
+                        Barber: {bucket.barberTotal.toFixed(2)} € • Beauty: {bucket.beautyTotal.toFixed(2)} €
+                      </Text>
+                    )}
+                  </View>
+
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={[styles.historyRowTotal, isBeauty && { color: '#996515' }]}>
+                      {bucket.total.toFixed(2)} €
+                    </Text>
+                    <Text style={[styles.historyRowToggleHint, isBeauty && { color: '#9CA3AF' }]}>
+                      {isExpanded ? 'Ocultar ▲' : 'Detalhes ▼'}
+                    </Text>
+                  </View>
+                </View>
+
+                {isExpanded && staffRows.length > 0 && (
+                  <View style={[styles.historyExpandedBox, isBeauty && styles.historyExpandedBoxBeauty]}>
+                    {staffRows.map(st => (
+                      <View key={st.name} style={styles.historyStaffRow}>
+                        <Text style={[styles.historyStaffName, isBeauty && { color: '#374151' }]}>
+                          {st.name} ({st.count})
+                        </Text>
+                        <Text style={[styles.historyStaffVal, isBeauty && { color: '#996515' }]}>
+                          {st.total.toFixed(2)} €
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })
         )}
       </View>
 
@@ -655,9 +1099,9 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
               ?
             </Text>
             <Text style={[styles.modalNote, isBeauty && { color: '#6B7280' }]}>
-              • A faturação (total, hoje, mês e entradas listadas) recomeça em 0,00 €.{'\n'}
-              • As marcações na agenda e o histórico de clientes permanecem intactos.{'\n'}
-              • As finanças também são repostas automaticamente no início de cada mês (dia 1).
+              • A faturação do ciclo atual (total, hoje, mês e entradas listadas) recomeça em 0,00 €.{'\n'}
+              • O Histórico Financeiro Completo em baixo (por mês, semana e dia) mantém-se sempre preservado.{'\n'}
+              • As marcações na agenda e o histórico de clientes permanecem intactos.
             </Text>
 
             <View style={styles.modalActionsRow}>
@@ -1209,5 +1653,142 @@ const styles = StyleSheet.create({
     color: '#E2B755',
     fontSize: 16,
     fontWeight: '900',
+  },
+  dailyHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  dailyTotalCount: {
+    color: '#9CA3AF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  dailyGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  dailyBox: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+  },
+  dailyBoxDark: {
+    backgroundColor: '#131318',
+  },
+  dailyBoxBeauty: {
+    backgroundColor: '#FFFDF8',
+  },
+  dailyBoxLabel: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    marginBottom: 4,
+  },
+  dailyBoxValue: {
+    fontSize: 15,
+    fontWeight: '900',
+    marginBottom: 2,
+  },
+  dailyBoxSub: {
+    color: '#9CA3AF',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  historyModeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  historyModeBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#222228',
+    borderWidth: 1,
+    borderColor: '#30303A',
+    alignItems: 'center',
+  },
+  historyModeBtnBeauty: {
+    backgroundColor: '#F3F4F6',
+    borderColor: '#E5E7EB',
+  },
+  historyModeBtnText: {
+    color: '#9CA3AF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  historyRowCard: {
+    backgroundColor: '#141418',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#2A2A35',
+  },
+  historyRowCardBeauty: {
+    backgroundColor: '#FAF5F7',
+    borderColor: '#FBCFE8',
+  },
+  historyRowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  historyRowTitle: {
+    color: '#F3F4F6',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  historyRowSub: {
+    color: '#9CA3AF',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  historyRowBranchSplit: {
+    color: '#A1A1AA',
+    fontSize: 10.5,
+    fontWeight: '600',
+    marginTop: 3,
+  },
+  historyRowTotal: {
+    color: '#E2B755',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  historyRowToggleHint: {
+    color: '#71717A',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  historyExpandedBox: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#252530',
+    gap: 4,
+  },
+  historyExpandedBoxBeauty: {
+    borderTopColor: '#F3D7E3',
+  },
+  historyStaffRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  historyStaffName: {
+    color: '#D1D5DB',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  historyStaffVal: {
+    color: '#E2B755',
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

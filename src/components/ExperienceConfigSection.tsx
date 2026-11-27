@@ -278,10 +278,10 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
       ]}
     >
       <Text style={[styles.label, { color: isBarber ? '#F4F4F5' : '#1F2937' }]}>
-        ✨ Experiência Exclusiva (Restaurantes & Menus)
+        ✨ Experiência Exclusiva (Restaurantes &amp; Voucher Extra)
       </Text>
       <Text style={[styles.hint, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-        Ao ativar, este serviço pede ao cliente para escolher um restaurante parceiro e menu. Pode personalizar restaurantes e menus para cada serviço criado.
+        Ao ativar, este serviço pede ao cliente para escolher um restaurante parceiro e o valor do voucher (extra que acresce ao valor total).
       </Text>
 
       <View style={styles.toggleRow}>
@@ -340,7 +340,7 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
         >
           {!isPersonalized || restaurants.length === 0 ? (
             <Text style={[styles.pendingText, { color: isBarber ? '#FCD34D' : '#B45309' }]}>
-              ⚠️ Personalização pendente: defina os restaurantes parceiros e menus para este serviço.
+              ⚠️ Personalização pendente: defina os restaurantes parceiros e valores de voucher para este serviço.
             </Text>
           ) : (
             <View>
@@ -359,7 +359,7 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
                     style={[styles.restMenus, { color: isBarber ? '#A1A1AA' : '#4B5563' }]}
                     numberOfLines={2}
                   >
-                    Menus ({r.menus.length}): {r.menus.map(m => m.name).join(' • ')}
+                    Vouchers ({r.menus.length}): {r.menus.map(m => m.priceSupplement ? `${m.name} (+${m.priceSupplement}€)` : m.name).join(' • ')}
                   </Text>
                 </View>
               ))}
@@ -394,8 +394,8 @@ export const ExperienceConfigSection: React.FC<ExperienceConfigSectionProps> = (
               ]}
             >
               {isPersonalized
-                ? '✏️ Editar Restaurantes Parceiros & Menus'
-                : '✨ Personalizar Restaurantes & Menus Agora'}
+                ? '✏️ Editar Restaurantes & Valores de Voucher'
+                : '✨ Personalizar Restaurantes & Vouchers Agora'}
             </Text>
           </TouchableOpacity>
 

@@ -65,15 +65,15 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
           >
             {/* Condições de Cancelamento */}
             <View style={styles.sectionBox}>
-              <Text style={styles.sectionTitle}>1. Condições de Marcação e Cancelamento</Text>
+              <Text style={styles.sectionTitle}>1. Condições de Marcação, Pagamento e Cancelamento</Text>
               <Text style={styles.paragraph}>
-                • <Text style={styles.bold}>Pagamento Presencial:</Text> A aplicação Almare destina-se exclusivamente ao agendamento de serviços. Nenhum pagamento é cobrado online na app; o pagamento é realizado presencialmente no salão.
+                • <Text style={styles.bold}>Pré-Pagamento no Agendamento (Mínimo 50%):</Text> Para confirmar a marcação é obrigatório o pagamento de, no mínimo, <Text style={styles.bold}>50% do valor total</Text> no ato do agendamento (podendo o restante valor ser liquidado presencialmente no salão).
               </Text>
               <Text style={styles.paragraph}>
-                • <Text style={styles.bold}>Cancelamento Gratuito:</Text> Pode cancelar ou reagendar a sua marcação sem custos, solicitando-o com pelo menos <Text style={styles.bold}>24 horas</Text> (ou mínimo de 3 horas) de antecedência através do WhatsApp ou telefone do salão.
+                • <Text style={styles.bold}>Cancelamento com Reembolso (até 25h antes):</Text> Pode cancelar ou reagendar a sua marcação com direito a reembolso solicitando-o até <Text style={styles.bold}>25 horas antes</Text> do horário agendado através do WhatsApp ou telefone do salão.
               </Text>
               <Text style={styles.paragraph}>
-                • <Text style={styles.bold}>Experiências a Dois (Grand Romance):</Text> Por incluírem reserva em restaurante parceiro, alterações ou cancelamentos devem ser comunicados com um mínimo de <Text style={styles.bold}>24 horas de antecedência</Text>.
+                • <Text style={styles.bold}>Cancelamento Após o Prazo (menos de 25h):</Text> Cancelamentos efetuados com menos de <Text style={styles.bold}>25 horas de antecedência</Text> ou não comparência <Text style={styles.bold}>não serão reembolsados</Text>.
               </Text>
               <Text style={styles.paragraph}>
                 • <Text style={styles.bold}>Tolerância de Atraso:</Text> Existe uma tolerância máxima de 15 minutos face ao horário agendado para garantir a pontualidade dos restantes clientes.

@@ -7,6 +7,8 @@ import {
   setDoc,
   deleteDoc,
   onSnapshot,
+  query,
+  where,
   Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -15,7 +17,7 @@ import {
   loadStoredFirebaseConfig,
   isFirebaseConfigured,
 } from '../config/firebaseConfig';
-import { Appointment, Service, StaffMember, BusinessConfig } from '../types';
+import { Appointment, BookedSlot, Service, StaffMember, BusinessConfig } from '../types';
 import {
   saveAppointments,
   saveServices,
@@ -94,6 +96,71 @@ export const getActiveCloudConfig = (): FirebaseCredentials => activeConfig;
 // =========================================================================
 
 const sanitizeForFirestore = <T,>(data: T): T => JSON.parse(JSON.stringify(data));
+
+/**
+ * Converte uma marcação completa numa vaga pública anónima (`bookedSlots`).
+ * Sem nome, sem telemóvel, sem notas — máxima privacidade RGPD e baixo consumo de memória.
+ */
+export const toBookedSlot = (appointment: Appointment): BookedSlot => ({
+  id: appointment.id,
+  branch: appointment.branch,
+  staffId: appointment.staffId,
+  date: appointment.date,
+  timeSlot: appointment.timeSlot,
+  serviceDuration: appointment.serviceDuration,
+  status: appointment.status,
+});
+
+/**
+ * Subscreve em tempo real APENAS às vagas ocupadas futuras (coleção `bookedSlots`, `date >= minDate`).
+ * Usado no Modo Cliente: zero dados pessoais de outros clientes são descarregados e o consumo
+ * de memória/rede mantém-se mínimo (<5 KB) mesmo com milhares de clientes em simultâneo.
+ */
+export const subscribeToCloudBookedSlots = (
+  onData: (slotsAsAppointments: Appointment[]) => void,
+  minDate: string
+): Unsubscribe | null => {
+  if (!dbInstance || !isConnected) return null;
+
+  try {
+    const q = query(collection(dbInstance, 'bookedSlots'), where('date', '>=', minDate));
+    const unsub = onSnapshot(
+      q,
+      snapshot => {
+        const items: Appointment[] = [];
+        snapshot.forEach(docSnap => {
+          const slot = docSnap.data() as BookedSlot;
+          if (slot && slot.id) {
+            items.push({
+              id: slot.id,
+              branch: slot.branch,
+              clientName: '',
+              clientPhone: '',
+              serviceId: '',
+              serviceName: '',
+              servicePrice: 0,
+              serviceDuration: slot.serviceDuration || 30,
+              staffId: slot.staffId,
+              staffName: '',
+              date: slot.date,
+              timeSlot: slot.timeSlot,
+              status: slot.status,
+              createdAt: '',
+            });
+          }
+        });
+        onData(items);
+      },
+      err => {
+        console.warn('[Firebase Cloud] bookedSlots listener error:', err);
+      }
+    );
+    return unsub;
+  } catch (e) {
+    console.error('[Firebase Cloud] Failed to subscribe to bookedSlots:', e);
+    return null;
+  }
+};
 
 /**
  * Subscribes in real-time to Appointments collection.
@@ -312,10 +379,39 @@ export const subscribeToCloudConfig = (
 // CLOUD MUTATION HELPERS
 // =========================================================================
 
+export const subscribeToSingleAppointment = (
+  appointmentId: string,
+  onData: (appointment: Appointment | null) => void
+): Unsubscribe | null => {
+  if (!dbInstance || !isConnected || !appointmentId) return null;
+  try {
+    const docRef = doc(dbInstance, 'appointments', appointmentId);
+    return onSnapshot(
+      docRef,
+      docSnap => {
+        if (docSnap.exists()) {
+          onData(docSnap.data() as Appointment);
+        } else {
+          onData(null);
+        }
+      },
+      err => {
+        console.warn('[Firebase Cloud] single appointment listener error:', err);
+      }
+    );
+  } catch (e) {
+    console.error('[Firebase Cloud] Failed to subscribe to single appointment:', e);
+    return null;
+  }
+};
+
 export const cloudSaveAppointment = async (appointment: Appointment): Promise<boolean> => {
   if (!dbInstance || !isConnected) return false;
   try {
-    await setDoc(doc(dbInstance, 'appointments', appointment.id), sanitizeForFirestore(appointment));
+    await Promise.all([
+      setDoc(doc(dbInstance, 'appointments', appointment.id), sanitizeForFirestore(appointment)),
+      setDoc(doc(dbInstance, 'bookedSlots', appointment.id), sanitizeForFirestore(toBookedSlot(appointment))),
+    ]);
     return true;
   } catch (e) {
     console.warn('[Firebase Cloud] Failed to save appointment to cloud:', e);
@@ -385,6 +481,7 @@ export const syncAllLocalToCloud = async (
     let count = 0;
     for (const a of appointments) {
       await setDoc(doc(dbInstance, 'appointments', a.id), sanitizeForFirestore(a));
+      await setDoc(doc(dbInstance, 'bookedSlots', a.id), sanitizeForFirestore(toBookedSlot(a)));
       count++;
     }
     for (const s of services) {

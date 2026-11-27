@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { Appointment, Service, StaffMember, ClientHistoryNote, BusinessConfig } from '../types';
 import { INITIAL_APPOINTMENTS, INITIAL_SERVICES, INITIAL_STAFF, INITIAL_BUSINESS_CONFIG, INITIAL_ROLE_PINS } from '../constants/mockData';
 
@@ -16,19 +17,21 @@ const KEYS = {
 let memoryStore: Record<string, string> = {};
 
 const getItem = async (key: string): Promise<string | null> => {
-  try {
-    const val = await AsyncStorage.getItem(key);
-    if (val !== null) return val;
-  } catch (err) {
-    // AsyncStorage failed, fall through to window.localStorage
-  }
-  if (typeof window !== 'undefined' && window.localStorage) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
     try {
       const val = window.localStorage.getItem(key);
       if (val !== null) return val;
-    } catch (e) {
+    } catch {
       // LocalStorage access restricted
     }
+    return memoryStore[key] || null;
+  }
+
+  try {
+    const val = await AsyncStorage.getItem(key);
+    if (val !== null) return val;
+  } catch {
+    // AsyncStorage failed, fall back to memoryStore
   }
   return memoryStore[key] || null;
 };
@@ -37,24 +40,26 @@ const setItem = async (key: string, value: string): Promise<void> => {
   // Always update memory store immediately
   memoryStore[key] = value;
 
-  try {
-    await AsyncStorage.setItem(key, value);
-  } catch (err) {
-    console.warn(`[storageHelper] AsyncStorage.setItem failed for key ${key}:`, err);
-  }
-
-  if (typeof window !== 'undefined' && window.localStorage) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.setItem(key, value);
     } catch (err) {
       console.warn(`[storageHelper] window.localStorage.setItem failed for key ${key}:`, err);
-      // If QuotaExceededError occurs, clean legacy keys
+      // If QuotaExceededError occurs, clean legacy keys and retry once
       try {
         window.localStorage.removeItem(KEYS.SERVICES_LEGACY);
-      } catch (cleanErr) {
-        // ignore
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Fallback safely to memoryStore without crashing
       }
     }
+    return;
+  }
+
+  try {
+    await AsyncStorage.setItem(key, value);
+  } catch (err) {
+    console.warn(`[storageHelper] AsyncStorage.setItem failed for key ${key}:`, err);
   }
 };
 

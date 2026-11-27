@@ -42,10 +42,10 @@ const cloneRestaurantsWithFreshIds = (
 };
 
 const createEmptyMenu = (index: number): ExperienceMenuItem => ({
-  id: `menu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-  name: `Menu ${index}`,
-  description: '',
-  priceSupplement: 0,
+  id: `voucher-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  name: `Voucher ${index === 1 ? 50 : index * 25} €`,
+  description: 'Voucher extra para jantar no restaurante parceiro.',
+  priceSupplement: index === 1 ? 50 : index * 25,
 });
 
 const createEmptyRestaurant = (index: number): ExperienceRestaurant => ({
@@ -81,12 +81,12 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
   });
 
   const [title, setTitle] = useState(
-    () => initialConfig?.title || 'Experiência Exclusiva com Restaurante & Menu'
+    () => initialConfig?.title || 'Experiência Exclusiva com Restaurante & Voucher'
   );
   const [instruction, setInstruction] = useState(
     () =>
       initialConfig?.instruction ||
-      'Para avançar, selecione 1 dos restaurantes parceiros e o menu que mais aprecia:'
+      'Para avançar, selecione o restaurante parceiro e o valor do voucher (extra):'
   );
   const [expandedRestId, setExpandedRestId] = useState<string | null>(
     () => restaurants[0]?.id || null
@@ -190,13 +190,13 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
       }
       if (!rest.menus || rest.menus.length === 0) {
         setExpandedRestId(rest.id);
-        setErrorMsg(`O restaurante "${rest.name}" precisa de pelo menos 1 menu disponível.`);
+        setErrorMsg(`O restaurante "${rest.name}" precisa de pelo menos 1 valor de voucher disponível.`);
         return;
       }
       for (let j = 0; j < rest.menus.length; j++) {
         if (!rest.menus[j].name.trim()) {
           setExpandedRestId(rest.id);
-          setErrorMsg(`Indique o nome do Menu ${j + 1} no restaurante "${rest.name}".`);
+          setErrorMsg(`Indique o nome do Voucher ${j + 1} no restaurante "${rest.name}".`);
           return;
         }
       }
@@ -211,17 +211,17 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
       menus: r.menus.map(m => ({
         ...m,
         name: m.name.trim(),
-        description: m.description.trim() || 'Menu exclusivo de degustação incluído na experiência.',
+        description: m.description.trim() || 'Voucher extra para jantar no restaurante parceiro.',
         priceSupplement: m.priceSupplement && m.priceSupplement > 0 ? m.priceSupplement : 0,
       })),
     }));
 
     onSave({
       enabled: true,
-      title: title.trim() || 'Experiência Exclusiva com Restaurante & Menu',
+      title: title.trim() || 'Experiência Exclusiva com Restaurante & Voucher',
       instruction:
         instruction.trim() ||
-        `Para avançar, selecione 1 de ${cleanedRestaurants.length} restaurante(s) parceiro(s) e o menu que mais aprecia:`,
+        `Para avançar, selecione 1 de ${cleanedRestaurants.length} restaurante(s) parceiro(s) e o valor do voucher (extra):`,
       restaurants: cleanedRestaurants,
     });
   };
@@ -246,7 +246,7 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                 {serviceName?.trim() ? serviceName : 'Novo Serviço de Experiência'}
               </Text>
               <Text style={[styles.subtitle, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                Edite os restaurantes parceiros e os respetivos menus desta experiência.
+                Edite os restaurantes parceiros e os valores de voucher (extra €) desta experiência.
               </Text>
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
@@ -297,7 +297,7 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                 value={instruction}
                 onChangeText={setInstruction}
                 multiline
-                placeholder="Ex: Escolha 1 de 3 restaurantes parceiros e o menu pretendido..."
+                placeholder="Ex: Escolha o restaurante parceiro e o valor do voucher pretendido..."
                 placeholderTextColor="#71717A"
               />
             </View>
@@ -347,7 +347,7 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                   >
                     <View style={{ flex: 1, marginRight: 8 }}>
                       <Text style={[styles.restIndexLabel, { color: accentColor }]}>
-                        RESTAURANTE {rIdx + 1} • {rest.menus.length} MENU(S)
+                        RESTAURANTE {rIdx + 1} • {rest.menus.length} VOUCHER(S)
                       </Text>
                       <Text
                         style={[styles.restHeaderName, { color: isBarber ? '#FFF' : '#111827' }]}
@@ -426,7 +426,7 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                         placeholderTextColor="#71717A"
                       />
 
-                      {/* Subsecção: Menus deste Restaurante */}
+                      {/* Subsecção: Valores de Voucher (Extra) deste Restaurante */}
                       <View
                         style={[
                           styles.menusSection,
@@ -435,14 +435,14 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                       >
                         <View style={styles.menusHeaderRow}>
                           <Text style={[styles.menusTitle, { color: accentColor }]}>
-                            🍽️ MENUS DISPONÍVEIS ({rest.menus.length})
+                            🎟️ VALORES DE VOUCHER (EXTRA €) ({rest.menus.length})
                           </Text>
                           <TouchableOpacity
                             style={[styles.addMenuBtn, { borderColor: accentColor }]}
                             onPress={() => handleAddMenu(rest.id)}
                           >
                             <Text style={[styles.addMenuBtnText, { color: accentColor }]}>
-                              + Novo Menu
+                              + Novo Voucher
                             </Text>
                           </TouchableOpacity>
                         </View>
@@ -457,7 +457,7 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                           >
                             <View style={styles.menuItemTop}>
                               <Text style={[styles.menuBadgeLabel, { color: accentColor }]}>
-                                MENU {mIdx + 1}
+                                VOUCHER {mIdx + 1}
                               </Text>
                               <TouchableOpacity onPress={() => handleDeleteMenu(rest.id, menu.id)}>
                                 <Text style={styles.deleteMenuLink}>Remover ✕</Text>
@@ -467,19 +467,19 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                             <View style={styles.twoColRow}>
                               <View style={{ flex: 2 }}>
                                 <Text style={[styles.miniLabel, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                                  Nome do Menu *
+                                  Etiqueta do Voucher *
                                 </Text>
                                 <TextInput
                                   style={[styles.input, isBarber ? styles.inputBarber : styles.inputBeauty]}
                                   value={menu.name}
                                   onChangeText={val => handleUpdateMenuField(rest.id, menu.id, 'name', val)}
-                                  placeholder="Ex: Menu Sinfonia do Mar"
+                                  placeholder="Ex: Voucher 60 €"
                                   placeholderTextColor="#71717A"
                                 />
                               </View>
                               <View style={{ flex: 1 }}>
                                 <Text style={[styles.miniLabel, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                                  Suplemento (€)
+                                  Valor Extra (€) *
                                 </Text>
                                 <TextInput
                                   style={[styles.input, isBarber ? styles.inputBarber : styles.inputBeauty]}
@@ -488,14 +488,14 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                                     handleUpdateMenuField(rest.id, menu.id, 'priceSupplement', val)
                                   }
                                   keyboardType="numeric"
-                                  placeholder="0"
+                                  placeholder="50"
                                   placeholderTextColor="#71717A"
                                 />
                               </View>
                             </View>
 
                             <Text style={[styles.miniLabel, { color: isBarber ? '#A1A1AA' : '#6B7280', marginTop: 6 }]}>
-                              Pratos / Descrição do Menu
+                              Descrição do Voucher (Opcional)
                             </Text>
                             <TextInput
                               style={[
@@ -508,7 +508,7 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
                                 handleUpdateMenuField(rest.id, menu.id, 'description', val)
                               }
                               multiline
-                              placeholder="Entrada • Prato Principal • Sobremesa..."
+                              placeholder="Ex: Voucher de consumo livre para jantar a dois..."
                               placeholderTextColor="#71717A"
                             />
                           </View>

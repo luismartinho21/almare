@@ -45,6 +45,12 @@
         "projectId": "597f6208-80e1-4e76-bfb2-8cf026640417"
       }
     },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/597f6208-80e1-4e76-bfb2-8cf026640417"
+    },
     "owner": "martinho21"
   }
 }

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, SafeAreaView, StatusBar } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, View, Text, TouchableOpacity, SafeAreaView, StatusBar, Platform } from 'react-native';
+import * as Updates from 'expo-updates';
 import { AppProvider, useApp } from './src/context/AppContext';
 import { Header } from './src/components/Header';
 import { RoleSelectorModal } from './src/components/RoleSelectorModal';
@@ -10,14 +11,50 @@ import { GestorBarberView } from './src/screens/GestorBarberView';
 import { GestorBeautyView } from './src/screens/GestorBeautyView';
 import { StaffView } from './src/screens/StaffView';
 import { AdminConfigView } from './src/screens/AdminConfigView';
-import { SalonBranch } from './src/types';
+import { Appointment, SalonBranch } from './src/types';
 import { SplashScreen } from './src/components/SplashScreen';
+import { BookingSuccessModal } from './src/components/BookingSuccessModal';
+import { subscribeToSingleAppointment } from './src/services/firebaseService';
+import { PENDING_STRIPE_APPOINTMENT_KEY } from './src/services/stripeService';
 
 function MainScreen() {
-  const { role, setRole, activeBranch, setActiveBranch, activeNotification, dismissNotification } = useApp();
+  const { role, setRole, activeBranch, setActiveBranch, activeNotification, dismissNotification, cloudConnected } = useApp();
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [inBookingFlow, setInBookingFlow] = useState(false);
+  const [stripeReturnAppointmentId, setStripeReturnAppointmentId] = useState<string | null>(null);
+  const [stripeReturnAppointment, setStripeReturnAppointment] = useState<Appointment | null>(null);
+
+  // Deteta retorno do Stripe Checkout na Web (?stripe_status=success|cancelled&appointmentId=...)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const status = params.get('stripe_status');
+      const appId = params.get('appointmentId') || window.sessionStorage?.getItem(PENDING_STRIPE_APPOINTMENT_KEY);
+      if (status && appId) {
+        setStripeReturnAppointmentId(appId);
+        window.sessionStorage?.removeItem(PENDING_STRIPE_APPOINTMENT_KEY);
+        // Limpa query params da barra de endereço sem recarregar a página
+        const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!stripeReturnAppointmentId || !cloudConnected) return;
+    const unsub = subscribeToSingleAppointment(stripeReturnAppointmentId, app => {
+      if (app) {
+        setStripeReturnAppointment(app);
+      }
+    });
+    return () => {
+      if (unsub) unsub();
+    };
+  }, [stripeReturnAppointmentId, cloudConnected]);
 
   const handleSelectBranch = (branch: SalonBranch) => {
     setActiveBranch(branch);
@@ -133,12 +170,42 @@ function MainScreen() {
         visible={roleModalVisible}
         onClose={() => setRoleModalVisible(false)}
       />
+
+      <BookingSuccessModal
+        visible={Boolean(stripeReturnAppointment)}
+        appointment={stripeReturnAppointment}
+        onClose={() => {
+          setStripeReturnAppointment(null);
+          setStripeReturnAppointmentId(null);
+        }}
+      />
     </SafeAreaView>
   );
 }
 
 export default function App() {
   const [splashDone, setSplashDone] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || __DEV__) return;
+    let active = true;
+    (async () => {
+      try {
+        const result = await Updates.checkForUpdateAsync();
+        if (active && result.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          if (active) {
+            await Updates.reloadAsync();
+          }
+        }
+      } catch {
+        // Ignora silenciosamente se estiver offline ou em ambiente sem expo-updates nativo
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <AppProvider>

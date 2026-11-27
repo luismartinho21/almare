@@ -33,7 +33,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRoleModal, onOpenPinModal,
           style={styles.logoBtn}
           onPress={onGoHome}
           onLongPress={onOpenPinModal}
-          delayLongPress={1200}
+          delayLongPress={2000}
           activeOpacity={0.8}
         >
           <View style={styles.logoTextContainer}>
