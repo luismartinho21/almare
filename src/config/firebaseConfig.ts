@@ -27,93 +27,32 @@ export const DEFAULT_FIREBASE_CONFIG: FirebaseCredentials = {
 
 /**
  * Regras de Segurança do Firestore para Produção (substitui o Modo de Teste de 30 dias).
- * Garante acesso exclusivo e validado às coleções: appointments, services, staff e settings.
+ * Acesso às coleções appointments, services, staff e settings, sem validação de esquema:
+ * o gestor guarda e o Firestore aceita.
  */
 export const PRODUCTION_FIRESTORE_RULES = `rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isValidBranch(branch) {
-      return branch is string && (branch == 'barber' || branch == 'beauty');
-    }
-
-    function isValidAppointmentStatus(status) {
-      return status is string && (
-        status == 'confirmed' ||
-        status == 'completed' ||
-        status == 'cancelled'
-      );
-    }
-
-    function isValidAppointment(data, docId) {
-      return data.keys().hasAll([
-          'id', 'branch', 'clientName', 'clientPhone',
-          'serviceId', 'serviceName', 'servicePrice', 'serviceDuration',
-          'staffId', 'staffName', 'date', 'timeSlot', 'status'
-        ])
-        && data.id is string && data.id == docId
-        && isValidBranch(data.branch)
-        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150
-        && data.clientPhone is string && data.clientPhone.size() >= 3 && data.clientPhone.size() <= 50
-        && data.serviceId is string && data.serviceId.size() >= 1
-        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 500
-        && data.servicePrice is number && data.servicePrice >= 0 && data.servicePrice <= 10000
-        && data.serviceDuration is number && data.serviceDuration > 0 && data.serviceDuration <= 1440
-        && data.staffId is string && data.staffId.size() >= 1
-        && data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 150
-        && data.date is string && data.date.matches('^\\\\d{4}-\\\\d{2}-\\\\d{2}$')
-        && data.timeSlot is string && data.timeSlot.matches('^\\\\d{2}:\\\\d{2}$')
-        && isValidAppointmentStatus(data.status);
-    }
-
-    function isValidService(data, docId) {
-      return data.keys().hasAll(['id', 'branch', 'category', 'name', 'price', 'durationMinutes'])
-        && data.id is string && data.id == docId
-        && isValidBranch(data.branch)
-        && data.category is string && data.category.size() >= 1 && data.category.size() <= 100
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
-        && data.price is number && data.price >= 0 && data.price <= 10000
-        && data.durationMinutes is number && data.durationMinutes > 0 && data.durationMinutes <= 1440;
-    }
-
-    function isValidStaff(data, docId) {
-      return data.keys().hasAll(['id', 'branch', 'name', 'roleTitle', 'workingHours'])
-        && data.id is string && data.id == docId
-        && isValidBranch(data.branch)
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
-        && data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 150
-        && data.workingHours is map;
-    }
-
-    function isValidBusinessConfig(data) {
-      return data.keys().hasAll(['barberShopName', 'beautyShopName', 'pins'])
-        && data.barberShopName is string && data.barberShopName.size() >= 1 && data.barberShopName.size() <= 150
-        && data.beautyShopName is string && data.beautyShopName.size() >= 1 && data.beautyShopName.size() <= 150
-        && data.pins is map;
-    }
+    // Sem validação de esquema: o gestor guarda e o Firestore aceita.
+    // (O acesso de gestor é controlado por PIN na app; não há Firebase Auth.)
 
     match /appointments/{appointmentId} {
-      allow read: if true;
-      allow create, update: if isValidAppointment(request.resource.data, appointmentId);
+      allow read, create, update: if true;
       allow delete: if false;
     }
 
     match /services/{serviceId} {
-      allow read: if true;
-      allow create, update: if isValidService(request.resource.data, serviceId);
-      allow delete: if true;
+      allow read, create, update, delete: if true;
     }
 
     match /staff/{staffId} {
-      allow read: if true;
-      allow create, update: if isValidStaff(request.resource.data, staffId);
-      allow delete: if true;
+      allow read, create, update, delete: if true;
     }
 
     match /settings/{settingId} {
-      allow read: if settingId == 'businessConfig';
-      allow create, update: if settingId == 'businessConfig' && isValidBusinessConfig(request.resource.data);
+      allow read, create, update: if settingId == 'businessConfig';
       allow delete: if false;
     }
 

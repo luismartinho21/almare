@@ -91,7 +91,7 @@ interface AppContextType {
   currentStaffMember: StaffMember | null;
   generateStaffPin: (branch: SalonBranch) => string;
   updateStaffWorkingHours: (id: string, workingHours: { start: string; end: string; lunchStart?: string; lunchEnd?: string }) => Promise<void>;
-  updateStaffMember: (updatedMember: StaffMember) => Promise<void>;
+  updateStaffMember: (updatedMember: StaffMember) => Promise<boolean>;
   addStaffMember: (newStaff: Omit<StaffMember, 'id'>) => Promise<StaffMember>;
   deleteStaffMember: (id: string) => Promise<void>;
   addService: (newService: Omit<Service, 'id'>) => Promise<Service>;
@@ -527,11 +527,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateStaffMember = async (updatedMember: StaffMember) => {
+  const updateStaffMember = async (updatedMember: StaffMember): Promise<boolean> => {
     const updated = staff.map(s => (s.id === updatedMember.id ? updatedMember : s));
     await saveStaff(updated);
     setStaff(updated);
-    await cloudSaveStaffMember(updatedMember);
+    // Sem este retorno, uma falha na nuvem era silenciosa e o listener
+    // do Firestore repunha a versão antiga (ex.: foto anterior).
+    return await cloudSaveStaffMember(updatedMember);
   };
 
   const updateConfig = async (newConfig: BusinessConfig) => {

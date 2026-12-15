@@ -320,7 +320,7 @@ export const GestorBarberView: React.FC = () => {
     }
 
     if (editingStaffMember) {
-      await updateStaffMember({
+      const cloudOk = await updateStaffMember({
         ...editingStaffMember,
         pin: staffPin.trim() || editingStaffMember.pin,
         avatar: staffAvatar.trim() || DEFAULT_BARBER_AVATAR,
@@ -338,7 +338,11 @@ export const GestorBarberView: React.FC = () => {
           lunchEnd: staffLunchEnd.trim() || '14:00',
         },
       });
-      setStaffFeedbackMsg(`Barbeiro ${staffName} atualizado com sucesso!`);
+      setStaffFeedbackMsg(
+        cloudOk
+          ? `Barbeiro ${staffName} atualizado com sucesso!`
+          : `Guardado neste dispositivo, mas NÃO sincronizou para a nuvem. Verifique a ligação e use Sincronização Forçada no Admin.`
+      );
     } else {
       await addStaffMember({
         branch: 'barber',

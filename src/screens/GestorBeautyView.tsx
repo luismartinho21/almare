@@ -502,7 +502,7 @@ export const GestorBeautyView: React.FC = () => {
     }
 
     if (editingStaffMember) {
-      await updateStaffMember({
+      const cloudOk = await updateStaffMember({
         ...editingStaffMember,
         pin: staffPin.trim() || editingStaffMember.pin,
         name: staffName.trim(),
@@ -520,7 +520,11 @@ export const GestorBeautyView: React.FC = () => {
           lunchEnd: staffLunchEnd.trim() || '14:00',
         },
       });
-      setStaffFeedbackMsg(`Profissional ${staffName} atualizada com sucesso!`);
+      setStaffFeedbackMsg(
+        cloudOk
+          ? `Profissional ${staffName} atualizada com sucesso!`
+          : `Guardada neste dispositivo, mas NÃO sincronizou para a nuvem. Verifique a ligação e use Sincronização Forçada no Admin.`
+      );
     } else {
       await addStaffMember({
         branch: 'beauty',
