@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+﻿import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -35,6 +35,7 @@ import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
 import { ZoneConfigSection } from '../components/ZoneConfigSection';
 import { CancelRefundModal } from '../components/CancelRefundModal';
+import { GestorRescheduleModal } from '../components/GestorRescheduleModal';
 import { getStripePaymentBadgeInfo } from '../services/stripeService';
 import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
@@ -74,6 +75,7 @@ export const GestorBeautyView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<GestorTabKey>('agenda');
   const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
   const [cancelTargetApp, setCancelTargetApp] = useState<Appointment | null>(null);
+  const [rescheduleTargetApp, setRescheduleTargetApp] = useState<Appointment | null>(null);
   const mainScrollRef = useRef<ScrollView>(null);
   const [dateFilter, setDateFilter] = useState<'today' | 'custom' | 'past' | 'future' | 'all'>('today');
   const [customDate, setCustomDate] = useState<string>(getTodayDateString());
@@ -393,7 +395,7 @@ export const GestorBeautyView: React.FC = () => {
     if (isExperience && (!expPersonalized || !expConfigDraft || expConfigDraft.restaurants.length === 0)) {
       Alert.alert(
         'Personalizar Experiência',
-        'Para guardar um serviço com Experiência Exclusiva, personalize primeiro os restaurantes parceiros e os respetivos valores de voucher.'
+        'Para guardar um serviço com Experiência Exclusiva, personalize primeiro os restaurantes parceiros e os respetivos valores de menu.'
       );
       setExpEditorVisible(true);
       return;
@@ -600,7 +602,7 @@ export const GestorBeautyView: React.FC = () => {
     }
 
     if (editingStaffMember) {
-      await updateStaffMember({
+      const cloudOk = await updateStaffMember({
         ...editingStaffMember,
         pin: staffPin.trim() || editingStaffMember.pin,
         name: staffName.trim(),
@@ -619,7 +621,11 @@ export const GestorBeautyView: React.FC = () => {
           lunchEnd: staffLunchEnd.trim() || '14:00',
         },
       });
-      setStaffFeedbackMsg(`Profissional ${staffName} atualizada com sucesso!`);
+      setStaffFeedbackMsg(
+        cloudOk
+          ? `Profissional ${staffName} atualizada com sucesso!`
+          : `Guardada neste dispositivo, mas NÃO sincronizou para a nuvem. Verifique a ligação ou volte a entrar com o PIN.`
+      );
     } else {
       await addStaffMember({
         branch: 'beauty',
@@ -1138,7 +1144,7 @@ export const GestorBeautyView: React.FC = () => {
                           </View>
                         </View>
                         <Text style={{ fontSize: 11, color: '#374151', marginTop: 2 }}>
-                          Voucher Selecionado: {app.experienceSelection.menuName}
+                          Menu Selecionado: {app.experienceSelection.menuName}
                         </Text>
 
                         {/* Botões de controlo rápido do pagamento NIB/IBAN ou Entidade/Referência */}
@@ -1204,6 +1210,12 @@ export const GestorBeautyView: React.FC = () => {
                       </View>
                     ) : null}
                     {app.notes ? <Text style={styles.notesText}>Nota: &quot;{app.notes}&quot;</Text> : null}
+                    {app.rescheduledFrom ? (
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: 4 }}>
+                        ↻ Remarcada de {app.rescheduledFrom.date.split('-').reverse().slice(0, 2).join('/')} {app.rescheduledFrom.timeSlot}
+                        {app.rescheduledBy === 'client' ? ' (pelo cliente)' : ''}
+                      </Text>
+                    ) : null}
                     <View style={styles.reminderStatusRow}>
                       <Text style={styles.reminderStatusText}>
                         Lembrete 2h: {app.reminderEnabled !== false ? 'Ativo (notificação programada)' : 'Inativo'}
@@ -1222,6 +1234,15 @@ export const GestorBeautyView: React.FC = () => {
                         }}
                       >
                         <Text style={styles.notifyBtnText}>Notificar Cliente (2h)</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {app.status === 'confirmed' && (
+                      <TouchableOpacity
+                        style={[styles.notifyBtn, { borderColor: '#B8860B', backgroundColor: '#FEF3C7' }]}
+                        onPress={() => setRescheduleTargetApp(app)}
+                      >
+                        <Text style={[styles.notifyBtnText, { color: '#92400E' }]}>📅 Remarcar</Text>
                       </TouchableOpacity>
                     )}
 
@@ -1261,6 +1282,14 @@ export const GestorBeautyView: React.FC = () => {
                 await updateAppointmentStatus(target.id, 'cancelled');
               }}
               onClose={() => setCancelTargetApp(null)}
+            />
+
+            <GestorRescheduleModal
+              key={rescheduleTargetApp?.id || 'reschedule-closed'}
+              visible={Boolean(rescheduleTargetApp)}
+              appointment={rescheduleTargetApp}
+              variant="beauty"
+              onClose={() => setRescheduleTargetApp(null)}
             />
           </View>
         )}
@@ -1341,7 +1370,7 @@ export const GestorBeautyView: React.FC = () => {
                         </Text>
                         {item.experienceConfig.restaurants.map(r => (
                           <Text key={r.id} style={{ fontSize: 10, color: '#374151', marginTop: 2 }}>
-                            • {r.name} ({r.menus.length} vouchers)
+                            • {r.name} ({r.menus.length} menus)
                           </Text>
                         ))}
                       </View>

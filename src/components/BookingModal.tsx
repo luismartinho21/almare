@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,8 @@ import { SalonBranch, Service, StaffMember, BookingExperienceSelection } from '.
 import { Theme } from '../constants/theme';
 import { calculateDepositBreakdown } from '../services/stripeService';
 
+export type IfthenpayMethod = 'mbway' | 'ccard';
+
 interface BookingModalProps {
   visible: boolean;
   onClose: () => void;
@@ -31,7 +33,8 @@ interface BookingModalProps {
     clientName: string,
     clientPhone: string,
     notes?: string,
-    depositPercent?: 50 | 100
+    depositPercent?: 50 | 100,
+    paymentMethod?: IfthenpayMethod
   ) => Promise<void>;
 }
 
@@ -51,20 +54,27 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [notes, setNotes] = useState('');
-  const [depositPercent, setDepositPercent] = useState<50 | 100>(50);
+  const [paymentMethod, setPaymentMethod] = useState<IfthenpayMethod>('mbway');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const isBarber = branch === 'barber';
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.accent;
 
+  const isSignatureBooking =
+    Boolean(experienceSelection) ||
+    selectedServices.some(
+      s =>
+        (s.category || '').toLowerCase().includes('signature') ||
+        Boolean(s.experienceConfig?.enabled)
+    );
+  const depositPercent: 50 | 100 = isSignatureBooking ? 100 : 50;
+
   const totalPrice =
     selectedServices.reduce((sum, s) => sum + s.price, 0) +
     (experienceSelection?.priceSupplement || 0);
   const totalDuration = selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0);
-  const split50 = calculateDepositBreakdown(totalPrice, 50);
-  const split100 = calculateDepositBreakdown(totalPrice, 100);
-  const activeSplit = depositPercent === 100 ? split100 : split50;
+  const activeSplit = calculateDepositBreakdown(totalPrice, depositPercent);
 
   const handleSubmit = async () => {
     if (!clientName.trim()) {
@@ -79,11 +89,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     setErrorMsg('');
     setLoading(true);
     try {
-      await onConfirmBooking(clientName, clientPhone, notes, depositPercent);
+      await onConfirmBooking(clientName, clientPhone, notes, depositPercent, paymentMethod);
       setClientName('');
       setClientPhone('');
       setNotes('');
-    } catch (e) {
+    } catch {
       setErrorMsg('Erro ao guardar marcação. Tente novamente.');
     } finally {
       setLoading(false);
@@ -94,21 +104,29 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
           style={[
             styles.modalCard,
             isBarber ? styles.modalCardBarber : styles.modalCardBeauty,
           ]}
-          onPress={e => e.stopPropagation()}
         >
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={styles.scrollInner}
+            showsVerticalScrollIndicator={true}
+            nestedScrollEnabled={true}
+            keyboardShouldPersistTaps="handled"
+          >
           <Text style={[styles.title, { color: isBarber ? '#F3F4F6' : '#1F2937' }]}>
             Finalizar Marcação
           </Text>
           <Text style={[styles.subtitle, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
             {stripeEnabled
-              ? 'Indique os seus dados e escolha pagar 50% de sinal ou 100% online via Stripe.'
+              ? isSignatureBooking
+                ? 'Opções Signature requerem pagamento obrigatório de 100% via MB WAY ou Cartão.'
+                : 'Pagamento obrigatório de 50% de sinal via MB WAY ou Cartão (restantes 50% no salão).'
               : 'Basta indicar o seu nome e telemóvel para confirmar a vaga instantaneamente.'}
           </Text>
 
@@ -154,7 +172,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   {experienceSelection.restaurantName}
                 </Text>
                 <Text style={{ fontSize: 11, color: isBarber ? '#D4D4D8' : '#4B5563', marginTop: 1 }}>
-                  Voucher: {experienceSelection.menuName}
+                  Menu: {experienceSelection.menuName}
                   {experienceSelection.priceSupplement && experienceSelection.priceSupplement > 0
                     ? ` (+${experienceSelection.priceSupplement.toFixed(2)} €)`
                     : ''}
@@ -166,7 +184,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
             <View style={styles.totalRow}>
               <Text style={[styles.totalLabel, { color: isBarber ? '#E5E7EB' : '#374151' }]}>
-                {experienceSelection ? 'TOTAL EXPERIÊNCIA (MÍN. 50% NO AGENDAMENTO):' : 'TOTAL (MÍN. 50% NO AGENDAMENTO):'}
+                {isSignatureBooking
+                  ? 'TOTAL SIGNATURE (100% OBRIGATÓRIO):'
+                  : 'TOTAL (50% SINAL OBRIGATÓRIO):'}
               </Text>
               <Text style={[styles.totalValue, { color: accentColor }]}>
                 {totalPrice.toFixed(2)} €{' '}
@@ -177,9 +197,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </View>
 
             <Text style={{ fontSize: 10.5, color: accentColor, fontWeight: '700', marginBottom: 4, lineHeight: 14 }}>
-              {experienceSelection
-                ? `⏳ Sinal mínimo de 50% (${(totalPrice * 0.5).toFixed(2)} €) no agendamento. Cancelamento com reembolso até 25h antes.`
-                : `💳 Pré-pagamento mínimo de 50% (${(totalPrice * 0.5).toFixed(2)} €) no agendamento • Cancelamento com reembolso até 25h antes.`}
+              {isSignatureBooking
+                ? `💳 Pagamento obrigatório de 100% (${activeSplit.amountNow.toFixed(2)} €) no agendamento • Cancelamento com reembolso até 24h antes.`
+                : `💳 Sinal obrigatório de 50% (${activeSplit.amountNow.toFixed(2)} €) agora • Restantes ${activeSplit.remainingAtSalon.toFixed(2)} € no salão.`}
             </Text>
 
             <Text style={[styles.summaryStaff, { color: isBarber ? '#D1D5DB' : '#4B5563' }]}>
@@ -190,7 +210,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </Text>
           </View>
 
-          {/* Seletor de Pré-Pagamento: 50% Sinal vs 100% Total */}
+          {/* Seletor de Método de Pagamento Ifthenpay (MB WAY ou Cartão) */}
           {totalPrice > 0 && (
             <View
               style={[
@@ -199,7 +219,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               ]}
             >
               <Text style={[styles.paymentSectionTitle, { color: accentColor }]}>
-                💳 OPÇÃO DE PRÉ-PAGAMENTO (MÍN. 50%):
+                {isSignatureBooking
+                  ? `🔒 PAGAMENTO OBRIGATÓRIO 100% (${activeSplit.amountNow.toFixed(2)} €) — MÉTODO:`
+                  : `🔒 SINAL OBRIGATÓRIO 50% (${activeSplit.amountNow.toFixed(2)} €) — MÉTODO:`}
               </Text>
 
               <View style={styles.paymentCardsRow}>
@@ -207,12 +229,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   style={[
                     styles.paymentChoiceCard,
                     isBarber ? styles.paymentChoiceCardBarber : styles.paymentChoiceCardBeauty,
-                    depositPercent === 50 && {
-                      borderColor: accentColor,
-                      backgroundColor: isBarber ? 'rgba(212, 175, 55, 0.14)' : '#FEF7E0',
+                    paymentMethod === 'mbway' && {
+                      borderColor: '#D3001C',
+                      backgroundColor: isBarber ? 'rgba(211, 0, 28, 0.16)' : '#FEF2F2',
                     },
                   ]}
-                  onPress={() => setDepositPercent(50)}
+                  onPress={() => setPaymentMethod('mbway')}
                   activeOpacity={0.85}
                 >
                   <Text
@@ -221,10 +243,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       { color: isBarber ? '#FFFFFF' : '#111827' },
                     ]}
                   >
-                    Pagar 50% agora
+                    📱 MB WAY
                   </Text>
                   <Text style={[styles.paymentChoiceAmount, { color: accentColor }]}>
-                    {split50.amountNow.toFixed(2)} €
+                    {activeSplit.amountNow.toFixed(2)} €
                   </Text>
                   <Text
                     style={[
@@ -232,7 +254,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       { color: isBarber ? '#A1A1AA' : '#6B7280' },
                     ]}
                   >
-                    Restantes {split50.remainingAtSalon.toFixed(2)} € no salão
+                    Pedido imediato na app
                   </Text>
                 </TouchableOpacity>
 
@@ -240,12 +262,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   style={[
                     styles.paymentChoiceCard,
                     isBarber ? styles.paymentChoiceCardBarber : styles.paymentChoiceCardBeauty,
-                    depositPercent === 100 && {
-                      borderColor: accentColor,
-                      backgroundColor: isBarber ? 'rgba(212, 175, 55, 0.14)' : '#FEF7E0',
+                    paymentMethod === 'ccard' && {
+                      borderColor: '#2563EB',
+                      backgroundColor: isBarber ? 'rgba(37, 99, 235, 0.18)' : '#EFF6FF',
                     },
                   ]}
-                  onPress={() => setDepositPercent(100)}
+                  onPress={() => setPaymentMethod('ccard')}
                   activeOpacity={0.85}
                 >
                   <Text
@@ -254,10 +276,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       { color: isBarber ? '#FFFFFF' : '#111827' },
                     ]}
                   >
-                    Pagar 100% agora
+                    💳 Cartão
                   </Text>
                   <Text style={[styles.paymentChoiceAmount, { color: accentColor }]}>
-                    {split100.amountNow.toFixed(2)} €
+                    {activeSplit.amountNow.toFixed(2)} €
                   </Text>
                   <Text
                     style={[
@@ -265,15 +287,15 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                       { color: isBarber ? '#A1A1AA' : '#6B7280' },
                     ]}
                   >
-                    Total pago • 0,00 € no salão
+                    Visa / Mastercard
                   </Text>
                 </TouchableOpacity>
               </View>
 
               <Text style={[styles.paymentMethodsHint, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
                 {stripeEnabled
-                  ? '🔒 Stripe Checkout seguro • Cartão, Apple Pay, Google Pay e Multibanco'
-                  : 'ℹ️ Pagamento online Stripe em ativação — a marcação fica confirmada e o pagamento pode ser efetuado no salão.'}
+                  ? '🔒 Pagamento seguro via Ifthenpay — o pedido é enviado automaticamente e a marcação avança após pagamento.'
+                  : 'ℹ️ Pagamento online em ativação — a marcação fica registada para pagamento no salão.'}
               </Text>
             </View>
           )}
@@ -328,7 +350,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
           {/* RGPD / Privacy Notice & Cancellation Conditions for Store Compliance */}
           <Text style={[styles.privacyNoticeText, { color: isBarber ? '#71717A' : '#6B7280' }]}>
-            🔒 Os seus dados (nome e telemóvel) destinam-se exclusivamente à gestão desta marcação (RGPD). Pré-pagamento mínimo de 50% no agendamento e cancelamento com reembolso até 25h antes (após esse prazo, não será reembolsado).{' '}
+            🔒 Os seus dados (nome e telemóvel) destinam-se exclusivamente à gestão desta marcação (RGPD). Pré-pagamento mínimo de 50% no agendamento e cancelamento com reembolso até 24h antes (após esse prazo, não será reembolsado).{' '}
             <Text
               style={{ color: accentColor, textDecorationLine: 'underline', fontWeight: '700' }}
               onPress={() => {
@@ -355,7 +377,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             ) : (
               <Text style={styles.confirmBtnText}>
                 {stripeEnabled && totalPrice > 0
-                  ? `Pagar ${activeSplit.amountNow.toFixed(2)} € (${depositPercent}%) & Confirmar`
+                  ? `Pagar ${activeSplit.amountNow.toFixed(2)} € (${paymentMethod === 'mbway' ? 'MB WAY' : 'Cartão'}) & Confirmar`
                   : `Confirmar Marcação (${totalPrice.toFixed(2)} €)`}
               </Text>
             )}
@@ -367,8 +389,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </Text>
           </TouchableOpacity>
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -382,9 +404,18 @@ const styles = StyleSheet.create({
   modalCard: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 20,
     borderWidth: 1.5,
-    maxHeight: '92%',
+    maxHeight: '90%',
+    overflow: 'hidden',
+  },
+  scrollView: {
+    width: '100%',
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  scrollInner: {
+    padding: 20,
+    paddingBottom: 24,
   },
   modalCardBarber: {
     backgroundColor: '#18181B', // Preto que está

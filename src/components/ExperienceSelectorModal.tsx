@@ -7,7 +7,6 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
-  TextInput,
 } from 'react-native';
 import {
   Service,
@@ -18,38 +17,9 @@ import {
 } from '../types';
 import { Theme } from '../constants/theme';
 
-const FALLBACK_VOUCHER_OPTIONS: ExperienceMenuItem[] = [
-  {
-    id: 'voucher-40',
-    name: 'Voucher 40 €',
-    description: 'Voucher extra de 40 € para consumo livre na carta do restaurante parceiro.',
-    priceSupplement: 40,
-  },
-  {
-    id: 'voucher-60',
-    name: 'Voucher 60 €',
-    description: 'Voucher extra de 60 € para jantar a dois no restaurante parceiro.',
-    priceSupplement: 60,
-  },
-  {
-    id: 'voucher-80',
-    name: 'Voucher 80 €',
-    description: 'Voucher extra de 80 € para experiência gastronómica completa.',
-    priceSupplement: 80,
-  },
-  {
-    id: 'voucher-100',
-    name: 'Voucher 100 €',
-    description: 'Voucher extra Premium de 100 € para jantar especial.',
-    priceSupplement: 100,
-  },
-];
-
-const getRestaurantVouchers = (rest?: ExperienceRestaurant): ExperienceMenuItem[] => {
+const getRestaurantMenus = (rest?: ExperienceRestaurant): ExperienceMenuItem[] => {
   if (!rest) return [];
-  const configured = (rest.menus || []).filter(m => (m.priceSupplement || 0) > 0);
-  if (configured.length > 0) return configured;
-  return FALLBACK_VOUCHER_OPTIONS.map(v => ({ ...v, id: `${rest.id}-${v.id}` }));
+  return rest.menus || [];
 };
 
 interface ExperienceSelectorModalProps {
@@ -86,64 +56,46 @@ const ExperienceSelectorContent: React.FC<
       ? currentSelection.restaurantId
       : ''
   );
-  const [selectedVoucherId, setSelectedVoucherId] = useState<string>(() =>
+  const [selectedMenuId, setSelectedMenuId] = useState<string>(() =>
     currentSelection && currentSelection.serviceId === service.id
       ? currentSelection.menuId
       : ''
   );
-  const [customVoucherText, setCustomVoucherText] = useState<string>(() =>
-    currentSelection &&
-    currentSelection.serviceId === service.id &&
-    currentSelection.menuId === 'custom-voucher' &&
-    currentSelection.priceSupplement
-      ? String(currentSelection.priceSupplement)
-      : ''
-  );
 
   const activeRestaurant = restaurants.find(r => r.id === selectedRestId);
-  const voucherOptions = useMemo(() => getRestaurantVouchers(activeRestaurant), [activeRestaurant]);
+  const menuOptions = useMemo(() => getRestaurantMenus(activeRestaurant), [activeRestaurant]);
 
   if (!service.experienceConfig?.enabled) return null;
 
-  const isCustomSelected = selectedVoucherId === 'custom-voucher';
-  const parsedCustomAmount = parseFloat(customVoucherText.replace(',', '.')) || 0;
-  const activeVoucher = isCustomSelected
-    ? parsedCustomAmount > 0
-      ? {
-          id: 'custom-voucher',
-          name: `Voucher ${parsedCustomAmount.toFixed(0)} €`,
-          description: 'Voucher personalizado para o restaurante parceiro.',
-          priceSupplement: parsedCustomAmount,
-        }
-      : undefined
-    : voucherOptions.find(v => v.id === selectedVoucherId);
+  const activeMenu = menuOptions.find(m => m.id === selectedMenuId);
 
   const handleSelectRestaurant = (rest: ExperienceRestaurant) => {
     setSelectedRestId(rest.id);
-    const nextVouchers = getRestaurantVouchers(rest);
-    const hasSameVoucher =
-      selectedVoucherId === 'custom-voucher' || nextVouchers.some(v => v.id === selectedVoucherId);
-    if (!hasSameVoucher) {
-      setSelectedVoucherId('');
+    const nextMenus = getRestaurantMenus(rest);
+    if (!nextMenus.some(m => m.id === selectedMenuId)) {
+      setSelectedMenuId('');
     }
   };
 
   const handleConfirm = () => {
-    if (!activeRestaurant || !activeVoucher) return;
-    const voucherAmount = activeVoucher.priceSupplement || 0;
+    if (!activeRestaurant || !activeMenu) return;
+    const supplement = activeMenu.priceSupplement || 0;
     onConfirm({
       serviceId: service.id,
       restaurantId: activeRestaurant.id,
       restaurantName: activeRestaurant.name,
-      menuId: activeVoucher.id,
-      menuName: activeVoucher.name,
-      priceSupplement: voucherAmount,
-      notes: `${activeRestaurant.name} • ${activeVoucher.name} (+${voucherAmount.toFixed(2)} €)`,
+      menuId: activeMenu.id,
+      menuName: activeMenu.name,
+      priceSupplement: supplement,
+      notes:
+        supplement > 0
+          ? `${activeRestaurant.name} • ${activeMenu.name} (+${supplement.toFixed(2)} €)`
+          : `${activeRestaurant.name} • ${activeMenu.name}`,
     });
   };
 
-  const isComplete = !!(activeRestaurant && activeVoucher && (activeVoucher.priceSupplement || 0) > 0);
-  const previewTotal = service.price + (activeVoucher?.priceSupplement || 0);
+  const isComplete = !!(activeRestaurant && activeMenu);
+  const previewTotal = service.price + (activeMenu?.priceSupplement || 0);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -167,7 +119,7 @@ const ExperienceSelectorContent: React.FC<
                 {service.name}
               </Text>
               <Text style={[styles.subtitle, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-                {`Para avançar, selecione o restaurante parceiro e o valor do voucher (extra que acresce ao valor total da experiência):`}
+                {service.experienceConfig?.instruction || 'Para avançar, selecione o restaurante parceiro e o menu pretendido:'}
               </Text>
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
@@ -233,7 +185,7 @@ const ExperienceSelectorContent: React.FC<
                       </Text>
                       <View style={styles.restCardFooter}>
                         <Text style={[styles.menusAvailableCount, { color: accentColor }]}>
-                          🎟️ {getRestaurantVouchers(rest).length} opções de voucher disponíveis
+                          🍽️ {getRestaurantMenus(rest).length} {getRestaurantMenus(rest).length === 1 ? 'menu disponível' : 'menus disponíveis'}
                         </Text>
                         <Text style={[styles.selectStatusText, { color: isSelected ? accentColor : (isBarber ? '#71717A' : '#9CA3AF') }]}>
                           {isSelected ? '✓ Selecionado' : 'Tocar para Escolher'}
@@ -245,133 +197,84 @@ const ExperienceSelectorContent: React.FC<
               </View>
             </View>
 
-            {/* ETAPA 2: ESCOLHER VALOR DO VOUCHER (EXTRA) */}
+            {/* ETAPA 2: ESCOLHER MENU */}
             <View style={[styles.stepSection, { marginTop: 16 }]}>
               <View style={styles.stepTitleRow}>
                 <View style={[styles.stepNumberBadge, { backgroundColor: accentColor }]}>
                   <Text style={[styles.stepNumberText, { color: isBarber ? '#000' : '#FFF' }]}>2</Text>
                 </View>
                 <Text style={[styles.stepTitle, { color: isBarber ? '#F3F4F6' : '#1F2937' }]}>
-                  Escolha o Valor do Voucher (Extra) *
+                  Escolha o Menu Pretendido *
                 </Text>
               </View>
 
               {!activeRestaurant ? (
                 <View style={[styles.placeholderBox, { borderColor: isBarber ? '#333' : '#E5E7EB' }]}>
                   <Text style={[styles.placeholderText, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
-                    👉 Selecione primeiro um restaurante acima para escolher o valor do voucher.
+                    👉 Selecione primeiro um restaurante acima para ver os menus disponíveis.
                   </Text>
                 </View>
               ) : (
                 <View>
                   <Text style={[styles.activeRestNotice, { color: isBarber ? '#D4AF37' : Theme.colors.beauty.badge }]}>
-                    Voucher extra para: <Text style={{ fontWeight: '800' }}>{activeRestaurant.name}</Text> (acresce ao valor da experiência)
+                    Menus disponíveis em: <Text style={{ fontWeight: '800' }}>{activeRestaurant.name}</Text>
                   </Text>
                   <View style={styles.menusList}>
-                    {voucherOptions.map(voucher => {
-                      const isVoucherSelected = voucher.id === selectedVoucherId;
-                      const amt = voucher.priceSupplement || 0;
+                    {menuOptions.map((menu, mIdx) => {
+                      const isMenuSelected = menu.id === selectedMenuId;
+                      const amt = menu.priceSupplement || 0;
                       return (
                         <TouchableOpacity
-                          key={voucher.id}
+                          key={menu.id}
                           style={[
                             styles.menuCard,
                             isBarber ? styles.menuCardBarber : styles.menuCardBeauty,
-                            isVoucherSelected && {
+                            isMenuSelected && {
                               borderColor: accentColor,
                               borderWidth: 2,
                               backgroundColor: isBarber ? '#32313D' : '#FFF7E6',
                             },
                           ]}
-                          onPress={() => setSelectedVoucherId(voucher.id)}
+                          onPress={() => setSelectedMenuId(menu.id)}
                           activeOpacity={0.8}
                         >
                           <View style={styles.menuHeaderRow}>
                             <View style={{ flex: 1 }}>
                               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                 <Text style={[styles.menuPillLabel, { color: accentColor }]}>
-                                  🎟️ VOUCHER EXTRA
+                                  🍽️ MENU {mIdx + 1}
                                 </Text>
-                                <Text style={{ fontSize: 11, fontWeight: '900', color: '#10B981' }}>
-                                  +{amt.toFixed(2)} €
-                                </Text>
+                                {amt > 0 ? (
+                                  <Text style={{ fontSize: 11, fontWeight: '900', color: '#10B981' }}>
+                                    +{amt.toFixed(2)} €
+                                  </Text>
+                                ) : (
+                                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#10B981' }}>
+                                    Incluído
+                                  </Text>
+                                )}
                               </View>
                               <Text style={[styles.menuTitle, { color: isBarber ? '#FFF' : '#111827' }]}>
-                                {voucher.name}
+                                {menu.name}
                               </Text>
                             </View>
                             <View
                               style={[
                                 styles.radioCircle,
-                                isVoucherSelected && { backgroundColor: accentColor, borderColor: accentColor },
+                                isMenuSelected && { backgroundColor: accentColor, borderColor: accentColor },
                               ]}
                             >
-                              {isVoucherSelected && <Text style={styles.radioCheck}>✓</Text>}
+                              {isMenuSelected && <Text style={styles.radioCheck}>✓</Text>}
                             </View>
                           </View>
-                          {voucher.description ? (
+                          {menu.description ? (
                             <Text style={[styles.menuDesc, { color: isBarber ? '#E4E4E7' : '#374151' }]}>
-                              {voucher.description}
+                              {menu.description}
                             </Text>
                           ) : null}
                         </TouchableOpacity>
                       );
                     })}
-
-                    {/* Opção: Outro valor de voucher personalizado */}
-                    <TouchableOpacity
-                      style={[
-                        styles.menuCard,
-                        isBarber ? styles.menuCardBarber : styles.menuCardBeauty,
-                        isCustomSelected && {
-                          borderColor: accentColor,
-                          borderWidth: 2,
-                          backgroundColor: isBarber ? '#32313D' : '#FFF7E6',
-                        },
-                      ]}
-                      onPress={() => setSelectedVoucherId('custom-voucher')}
-                      activeOpacity={0.85}
-                    >
-                      <View style={styles.menuHeaderRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.menuPillLabel, { color: accentColor }]}>
-                            ✏️ VALOR PERSONALIZADO
-                          </Text>
-                          <Text style={[styles.menuTitle, { color: isBarber ? '#FFF' : '#111827' }]}>
-                            Outro valor de Voucher (€)
-                          </Text>
-                        </View>
-                        <View
-                          style={[
-                            styles.radioCircle,
-                            isCustomSelected && { backgroundColor: accentColor, borderColor: accentColor },
-                          ]}
-                        >
-                          {isCustomSelected && <Text style={styles.radioCheck}>✓</Text>}
-                        </View>
-                      </View>
-                      {isCustomSelected && (
-                        <TextInput
-                          style={{
-                            marginTop: 8,
-                            borderWidth: 1,
-                            borderColor: accentColor,
-                            borderRadius: 8,
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                            color: isBarber ? '#FFF' : '#111827',
-                            backgroundColor: isBarber ? '#191922' : '#FFFFFF',
-                            fontSize: 14,
-                            fontWeight: '800',
-                          }}
-                          value={customVoucherText}
-                          onChangeText={setCustomVoucherText}
-                          keyboardType="numeric"
-                          placeholder="Introduza o valor em € (ex: 75)"
-                          placeholderTextColor={isBarber ? '#71717A' : '#9CA3AF'}
-                        />
-                      )}
-                    </TouchableOpacity>
                   </View>
                 </View>
               )}
@@ -382,16 +285,16 @@ const ExperienceSelectorContent: React.FC<
           <View style={[styles.footer, isBarber ? styles.footerBarber : styles.footerBeauty]}>
             <View style={styles.summaryLine}>
               <Text style={[styles.summaryLabel, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
-                Total c/ Voucher:
+                Seleção Atual:
               </Text>
               <Text
                 style={[styles.summaryValue, { color: accentColor }]}
                 numberOfLines={1}
               >
                 {activeRestaurant ? activeRestaurant.name.split('•')[0].trim() : 'Nenhum'} •{' '}
-                {activeVoucher
-                  ? `${activeVoucher.name} (${previewTotal.toFixed(2)} €)`
-                  : 'Escolha o voucher'}
+                {activeMenu
+                  ? `${activeMenu.name} (${previewTotal.toFixed(2)} €)`
+                  : 'Escolha o menu'}
               </Text>
             </View>
 
@@ -414,9 +317,9 @@ const ExperienceSelectorContent: React.FC<
                   { color: isComplete ? (isBarber ? '#000' : '#111') : (isBarber ? '#9CA3AF' : '#6B7280') },
                 ]}
               >
-                {isComplete && activeVoucher
-                  ? `✓ Confirmar Restaurante & Voucher (+${(activeVoucher.priceSupplement || 0).toFixed(2)} €)`
-                  : 'Selecione Restaurante e Valor do Voucher'}
+                {isComplete && activeMenu
+                  ? `✓ Confirmar Restaurante & Menu (${previewTotal.toFixed(2)} €)`
+                  : 'Selecione Restaurante e Menu'}
               </Text>
             </TouchableOpacity>
           </View>

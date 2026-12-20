@@ -1,7 +1,67 @@
 rules_version = '2';
 
+// =============================================================================
+// Assumed Data Model (Almare)
+// =============================================================================
+//
+// Collection: appointments
+// Document ID: appointmentId (must match data.id)
+// Fields:
+//   - id: string (required, == docId)
+//   - branch: string (required, 'barber' | 'beauty')
+//   - clientName: string (required, 1..150 chars)
+//   - clientPhone: string (required, 3..50 chars)
+//   - serviceId: string (required, 1..150 chars)
+//   - serviceName: string (required, 1..500 chars)
+//   - servicePrice: number (required, 0..10000)
+//   - serviceDuration: number (required, >0..1440)
+//   - staffId: string (required, 1..150 chars)
+//   - staffName: string (required, 1..150 chars)
+//   - date: string (required, YYYY-MM-DD)
+//   - timeSlot: string (required, HH:MM)
+//   - status: string (required, 'confirmed' | 'completed' | 'cancelled')
+//   - notes: string (optional, <= 1000 chars)
+//   - paymentStatus / experiencePaymentStatus / amountPaid / stripePaymentIntentId / paidAt:
+//       restricted on public client creation to prevent payment spoofing.
+//
+// Collection: bookedSlots
+// Document ID: slotId (must match data.id)
+// Fields (strict schema, no PII):
+//   - id, branch, staffId, date, timeSlot, serviceDuration, status
+//
+// Collection: services
+// Document ID: serviceId (must match data.id)
+// Fields: id, branch, category, name, price, durationMinutes (+ optional extras)
+//
+// Collection: staff
+// Document ID: staffId (must match data.id)
+// Fields: id, branch, name, roleTitle, workingHours (+ optional schedule/metadata)
+//
+// Collection: settings
+// Document ID: 'businessConfig'
+// Fields: barberShopName, beautyShopName, pins (+ optional config)
+// =============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // =========================================================================
+    // FUNÇÕES AUXILIARES DE AUTENTICAÇÃO E RBAC (FIREBASE AUTH CUSTOM CLAIMS)
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isManagerOrAdmin() {
+      return isSignedIn()
+        && request.auth.token.role in ['admin', 'gestor_barber', 'gestor_beauty'];
+    }
+
+    function isStaffOrAbove() {
+      return isSignedIn()
+        && request.auth.token.role in ['admin', 'gestor_barber', 'gestor_beauty', 'staff'];
+    }
 
     // =========================================================================
     // FUNÇÕES AUXILIARES DE VALIDAÇÃO DE DADOS (PRODUÇÃO ALMARE)
@@ -39,15 +99,48 @@ service cloud.firestore {
         && isValidBranch(data.branch)
         && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150
         && data.clientPhone is string && data.clientPhone.size() >= 3 && data.clientPhone.size() <= 50
-        && data.serviceId is string && data.serviceId.size() >= 1
+        && data.serviceId is string && data.serviceId.size() >= 1 && data.serviceId.size() <= 150
         && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 500
         && data.servicePrice is number && data.servicePrice >= 0 && data.servicePrice <= 10000
         && data.serviceDuration is number && data.serviceDuration > 0 && data.serviceDuration <= 1440
-        && data.staffId is string && data.staffId.size() >= 1
+        && data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 150
         && data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 150
         && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.timeSlot is string && data.timeSlot.matches('^\\d{2}:\\d{2}$')
-        && isValidAppointmentStatus(data.status);
+        && isValidAppointmentStatus(data.status)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000));
+    }
+
+    function isValidClientAppointmentCreate(data, docId) {
+      return isValidAppointment(data, docId)
+        && data.status == 'confirmed'
+        && (!('paymentStatus' in data) || data.paymentStatus == 'pending')
+        && (!('experiencePaymentStatus' in data) || data.experiencePaymentStatus == 'pending')
+        && (!('amountPaid' in data) || data.amountPaid == 0)
+        && !('stripePaymentIntentId' in data)
+        && !('paidAt' in data)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000));
+    }
+
+    function isValidClientAppointmentReschedule(newData, oldData, docId) {
+      return isValidAppointment(newData, docId)
+        && oldData.status == 'confirmed'
+        && newData.status == 'confirmed'
+        && newData.id == oldData.id
+        && newData.branch == oldData.branch
+        && newData.clientPhone == oldData.clientPhone
+        && newData.clientName == oldData.clientName
+        && newData.get('rescheduleCount', 0) == oldData.get('rescheduleCount', 0) + 1
+        && newData.get('rescheduleCount', 0) <= 1
+        && newData.get('rescheduledBy', '') == 'client'
+        && newData.get('paymentStatus', null) == oldData.get('paymentStatus', null)
+        && newData.get('amountPaid', null) == oldData.get('amountPaid', null)
+        && newData.get('depositPercent', null) == oldData.get('depositPercent', null)
+        && newData.get('paymentProvider', null) == oldData.get('paymentProvider', null)
+        && newData.get('stripeSessionId', null) == oldData.get('stripeSessionId', null)
+        && newData.get('stripePaymentIntentId', null) == oldData.get('stripePaymentIntentId', null)
+        && newData.get('paidAt', null) == oldData.get('paidAt', null)
+        && newData.get('experiencePaymentStatus', null) == oldData.get('experiencePaymentStatus', null);
     }
 
     function isValidService(data, docId) {
@@ -114,7 +207,7 @@ service cloud.firestore {
         ])
         && data.id is string && data.id == docId
         && isValidBranch(data.branch)
-        && data.staffId is string && data.staffId.size() >= 1
+        && data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 150
         && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.timeSlot is string && data.timeSlot.matches('^\\d{2}:\\d{2}$')
         && data.serviceDuration is number && data.serviceDuration > 0 && data.serviceDuration <= 1440
@@ -123,11 +216,16 @@ service cloud.firestore {
 
     // =========================================================================
     // 1. COLEÇÃO: appointments (Marcações Completas — Gestor / Staff)
+    // - Leitura restrita a staff ou superior (proteção PII / RGPD)
+    // - Criação pública permitida apenas com validação estrita anti-spoofing
     // - Eliminação física bloqueada (as marcações são canceladas via status = 'cancelled')
     // =========================================================================
     match /appointments/{appointmentId} {
-      allow read: if true;
-      allow create, update: if isValidAppointment(request.resource.data, appointmentId);
+      allow read: if isStaffOrAbove();
+      allow create: if isValidClientAppointmentCreate(request.resource.data, appointmentId)
+        || (isStaffOrAbove() && isValidAppointment(request.resource.data, appointmentId));
+      allow update: if (isStaffOrAbove() && isValidAppointment(request.resource.data, appointmentId))
+        || isValidClientAppointmentReschedule(request.resource.data, resource.data, appointmentId);
       allow delete: if false;
     }
 
@@ -137,7 +235,13 @@ service cloud.firestore {
     // =========================================================================
     match /bookedSlots/{slotId} {
       allow read: if true;
-      allow create, update: if isValidBookedSlot(request.resource.data, slotId);
+      allow create: if isValidBookedSlot(request.resource.data, slotId)
+        && request.resource.data.status == 'confirmed';
+      allow update: if (isStaffOrAbove() && isValidBookedSlot(request.resource.data, slotId))
+        || (isValidBookedSlot(request.resource.data, slotId)
+          && resource.data.status == 'confirmed'
+          && request.resource.data.status == 'confirmed'
+          && request.resource.data.branch == resource.data.branch);
       allow delete: if false;
     }
 
@@ -146,8 +250,8 @@ service cloud.firestore {
     // =========================================================================
     match /services/{serviceId} {
       allow read: if true;
-      allow create, update: if isValidService(request.resource.data, serviceId);
-      allow delete: if true;
+      allow create, update: if isManagerOrAdmin() && isValidService(request.resource.data, serviceId);
+      allow delete: if isManagerOrAdmin();
     }
 
     // =========================================================================
@@ -155,8 +259,8 @@ service cloud.firestore {
     // =========================================================================
     match /staff/{staffId} {
       allow read: if true;
-      allow create, update: if isValidStaff(request.resource.data, staffId);
-      allow delete: if true;
+      allow create, update: if isManagerOrAdmin() && isValidStaff(request.resource.data, staffId);
+      allow delete: if isManagerOrAdmin();
     }
 
     // =========================================================================
@@ -165,7 +269,9 @@ service cloud.firestore {
     // =========================================================================
     match /settings/{settingId} {
       allow read: if settingId == 'businessConfig';
-      allow create, update: if settingId == 'businessConfig' && isValidBusinessConfig(request.resource.data);
+      allow create, update: if settingId == 'businessConfig'
+        && isManagerOrAdmin()
+        && isValidBusinessConfig(request.resource.data);
       allow delete: if false;
     }
 

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { INITIAL_ROLE_PINS } from '../constants/mockData';
+import { signInWithServerPin } from '../services/firebaseService';
 
 interface PinAccessModalProps {
   visible: boolean;
@@ -20,6 +21,7 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
   const [pin, setPin] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
+  const [verifying, setVerifying] = useState<boolean>(false);
   const [prevVisible, setPrevVisible] = useState<boolean>(visible);
 
   if (visible !== prevVisible) {
@@ -28,10 +30,12 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
       setPin('');
       setErrorMsg('');
       setSuccessMsg('');
+      setVerifying(false);
     }
   }
 
   const handleKeyPress = (num: string) => {
+    if (verifying) return;
     if (pin.length < 4) {
       const nextPin = pin + num;
       setPin(nextPin);
@@ -44,6 +48,7 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
   };
 
   const handleBackspace = () => {
+    if (verifying) return;
     if (pin.length > 0) {
       setPin(prev => prev.slice(0, -1));
       setErrorMsg('');
@@ -51,12 +56,12 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
   };
 
   const handleClear = () => {
+    if (verifying) return;
     setPin('');
     setErrorMsg('');
   };
 
-  const verifyPin = (enteredPin: string) => {
-    // 1. Verificar se é o código pessoal de algum funcionário individual
+  const verifyPinLocalFallback = (enteredPin: string) => {
     const matchedStaff = staff.find(s => s.pin === enteredPin);
     if (matchedStaff) {
       setSuccessMsg(`Bem-vindo, ${matchedStaff.name}!`);
@@ -65,19 +70,18 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
         setActiveBranch(matchedStaff.branch);
         setRole('staff');
         onClose();
-      }, 500);
+      }, 450);
       return;
     }
 
     const pins = config.pins || INITIAL_ROLE_PINS;
-
     if (enteredPin === pins.adminPin) {
       setSuccessMsg('Acesso concedido: Administrador');
       setTimeout(() => {
         setCurrentStaffId(null);
         setRole('admin');
         onClose();
-      }, 500);
+      }, 450);
     } else if (enteredPin === pins.gestorBarberPin) {
       setSuccessMsg(`Bem-vindo, ${config.gestorBarberProfile?.name || 'Gestor Barber'}!`);
       setTimeout(() => {
@@ -85,7 +89,7 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
         setActiveBranch('barber');
         setRole('gestor_barber');
         onClose();
-      }, 500);
+      }, 450);
     } else if (enteredPin === pins.gestorBeautyPin) {
       setSuccessMsg(`Bem-vinda, ${config.gestorBeautyProfile?.name || 'Gestor Beauty'}!`);
       setTimeout(() => {
@@ -93,19 +97,79 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
         setActiveBranch('beauty');
         setRole('gestor_beauty');
         onClose();
-      }, 500);
+      }, 450);
     } else if (enteredPin === pins.staffPin) {
       setSuccessMsg('Acesso concedido: Equipa Almare');
       setTimeout(() => {
         setCurrentStaffId(null);
         setRole('staff');
         onClose();
-      }, 500);
+      }, 450);
     } else {
       setErrorMsg('PIN incorreto. Tente novamente.');
       setTimeout(() => {
         setPin('');
       }, 600);
+    }
+  };
+
+  const verifyPin = async (enteredPin: string) => {
+    setVerifying(true);
+    setErrorMsg('');
+    const result = await signInWithServerPin(enteredPin, config.paymentApiBaseUrl);
+    setVerifying(false);
+
+    if (!result.ok || !result.role) {
+      // Se as Cloud Functions ainda não estiverem publicadas (plano Spark), usa fallback local
+      if (result.error?.includes('Sem ligação ao servidor')) {
+        verifyPinLocalFallback(enteredPin);
+        return;
+      }
+      setErrorMsg(result.error || 'PIN incorreto. Tente novamente.');
+      setTimeout(() => {
+        setPin('');
+      }, 600);
+      return;
+    }
+
+    if (result.role === 'staff' && result.staffId) {
+      setSuccessMsg(`Bem-vindo, ${result.displayName || 'Equipa Almare'}!`);
+      setTimeout(() => {
+        setCurrentStaffId(result.staffId || null);
+        if (result.branch) setActiveBranch(result.branch);
+        setRole('staff');
+        onClose();
+      }, 450);
+    } else if (result.role === 'admin') {
+      setSuccessMsg('Acesso concedido: Administrador');
+      setTimeout(() => {
+        setCurrentStaffId(null);
+        setRole('admin');
+        onClose();
+      }, 450);
+    } else if (result.role === 'gestor_barber') {
+      setSuccessMsg(`Bem-vindo, ${result.displayName || config.gestorBarberProfile?.name || 'Gestor Barber'}!`);
+      setTimeout(() => {
+        setCurrentStaffId(null);
+        setActiveBranch('barber');
+        setRole('gestor_barber');
+        onClose();
+      }, 450);
+    } else if (result.role === 'gestor_beauty') {
+      setSuccessMsg(`Bem-vinda, ${result.displayName || config.gestorBeautyProfile?.name || 'Gestor Beauty'}!`);
+      setTimeout(() => {
+        setCurrentStaffId(null);
+        setActiveBranch('beauty');
+        setRole('gestor_beauty');
+        onClose();
+      }, 450);
+    } else {
+      setSuccessMsg('Acesso concedido: Equipa Almare');
+      setTimeout(() => {
+        setCurrentStaffId(null);
+        setRole('staff');
+        onClose();
+      }, 450);
     }
   };
 

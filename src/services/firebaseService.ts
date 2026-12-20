@@ -1,14 +1,17 @@
 import { initializeApp, getApps, getApp, deleteApp, FirebaseApp } from 'firebase/app';
+import { getAuth, Auth, signInWithCustomToken, signOut } from 'firebase/auth';
 import {
   getFirestore,
   Firestore,
   collection,
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   onSnapshot,
   query,
   where,
+  runTransaction,
   Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -27,9 +30,12 @@ import {
 } from '../storage/storageHelper';
 
 let appInstance: FirebaseApp | null = null;
+let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
 let activeConfig: FirebaseCredentials = DEFAULT_FIREBASE_CONFIG;
 let isConnected = false;
+
+const DEFAULT_AUTH_API_BASE_URL = 'https://europe-west1-almare-553e8.cloudfunctions.net/stripeApi';
 
 // Callbacks for real-time status updates
 type ConnectionStatusCallback = (status: { connected: boolean; projectId: string }) => void;
@@ -76,6 +82,7 @@ export const initFirebaseCloud = async (): Promise<boolean> => {
       appInstance = initializeApp(activeConfig);
     }
 
+    authInstance = getAuth(appInstance);
     dbInstance = getFirestore(appInstance);
     isConnected = true;
     notifyStatus();
@@ -85,6 +92,91 @@ export const initFirebaseCloud = async (): Promise<boolean> => {
     isConnected = false;
     notifyStatus();
     return false;
+  }
+};
+
+export interface ServerPinAuthResult {
+  ok: boolean;
+  role?: 'admin' | 'gestor_barber' | 'gestor_beauty' | 'staff';
+  branch?: 'barber' | 'beauty' | null;
+  staffId?: string | null;
+  displayName?: string | null;
+  error?: string;
+}
+
+/**
+ * Valida o PIN no servidor (com proteção contra força bruta) e autentica a sessão
+ * no Firebase Auth com Custom Token para cumprir as regras de segurança do Firestore.
+ */
+export const signInWithServerPin = async (
+  pin: string,
+  apiBaseUrl?: string
+): Promise<ServerPinAuthResult> => {
+  const base = (apiBaseUrl && apiBaseUrl.trim() ? apiBaseUrl : DEFAULT_AUTH_API_BASE_URL).replace(/\/+$/, '');
+  try {
+    const response = await fetch(`${base}/verify-pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin }),
+    });
+    const data = await response.json().catch(() => ({}));
+
+    if (response.status === 404 || response.status >= 500) {
+      return {
+        ok: false,
+        error: 'Sem ligação ao servidor de autenticação.',
+      };
+    }
+
+    if (!response.ok || !data?.customToken) {
+      return {
+        ok: false,
+        error: data?.error || 'PIN incorreto. Tente novamente.',
+      };
+    }
+
+    if (!authInstance && appInstance) {
+      authInstance = getAuth(appInstance);
+    }
+    if (authInstance) {
+      await signInWithCustomToken(authInstance, data.customToken);
+    }
+
+    return {
+      ok: true,
+      role: data.role,
+      branch: data.branch ?? null,
+      staffId: data.staffId ?? null,
+      displayName: data.displayName ?? null,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Sem ligação ao servidor de autenticação. Verifique a internet.',
+    };
+  }
+};
+
+export const getFirebaseIdToken = async (): Promise<string | null> => {
+  try {
+    if (!authInstance && appInstance) {
+      authInstance = getAuth(appInstance);
+    }
+    const user = authInstance?.currentUser;
+    if (!user) return null;
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
+};
+
+export const signOutFirebaseAuth = async (): Promise<void> => {
+  try {
+    if (authInstance?.currentUser) {
+      await signOut(authInstance);
+    }
+  } catch {
+    // ignore signout errors
   }
 };
 
@@ -405,6 +497,44 @@ export const subscribeToSingleAppointment = (
   }
 };
 
+/**
+ * Gera um ID simples e sequencial a partir de 0 (ex: ALM-0001, ALM-0002, ...).
+ * Verifica em `bookedSlots` (leitura pública RGPD) para evitar colisões entre dispositivos.
+ */
+export const generateNextSimpleAppointmentId = async (
+  existingAppointments: Appointment[]
+): Promise<string> => {
+  let maxNum = 0;
+  for (const app of existingAppointments) {
+    const match = /^ALM-(\d+)$/i.exec(app.id || '');
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > maxNum) {
+        maxNum = n;
+      }
+    }
+  }
+
+  let candidateNum = maxNum + 1;
+
+  if (dbInstance && isConnected) {
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const candidateId = `ALM-${String(candidateNum).padStart(4, '0')}`;
+      try {
+        const snap = await getDoc(doc(dbInstance, 'bookedSlots', candidateId));
+        if (!snap.exists()) {
+          return candidateId;
+        }
+        candidateNum++;
+      } catch {
+        return candidateId;
+      }
+    }
+  }
+
+  return `ALM-${String(candidateNum).padStart(4, '0')}`;
+};
+
 export const cloudSaveAppointment = async (appointment: Appointment): Promise<boolean> => {
   if (!dbInstance || !isConnected) return false;
   try {
@@ -419,12 +549,45 @@ export const cloudSaveAppointment = async (appointment: Appointment): Promise<bo
   }
 };
 
+/**
+ * Atualiza atomicamente a marcação principal, o respetivo bookedSlot e (se existir)
+ * a marcação parceira de Experiência a 2 numa única transação Firestore.
+ */
+export const cloudRescheduleAppointmentAtomic = async (
+  updatedMain: Appointment,
+  updatedPartner?: Appointment | null
+): Promise<boolean> => {
+  if (!dbInstance || !isConnected) return false;
+  try {
+    await runTransaction(dbInstance, async tx => {
+      const mainAppRef = doc(dbInstance!, 'appointments', updatedMain.id);
+      const mainSlotRef = doc(dbInstance!, 'bookedSlots', updatedMain.id);
+      tx.set(mainAppRef, sanitizeForFirestore(updatedMain));
+      tx.set(mainSlotRef, sanitizeForFirestore(toBookedSlot(updatedMain)));
+
+      if (updatedPartner) {
+        const partnerAppRef = doc(dbInstance!, 'appointments', updatedPartner.id);
+        const partnerSlotRef = doc(dbInstance!, 'bookedSlots', updatedPartner.id);
+        tx.set(partnerAppRef, sanitizeForFirestore(updatedPartner));
+        tx.set(partnerSlotRef, sanitizeForFirestore(toBookedSlot(updatedPartner)));
+      }
+    });
+    return true;
+  } catch (e) {
+    console.warn('[Firebase Cloud] Atomic reschedule transaction failed:', e);
+    return false;
+  }
+};
+
 export const cloudSaveService = async (service: Service): Promise<void> => {
   if (!dbInstance || !isConnected) return;
   try {
     await setDoc(doc(dbInstance, 'services', service.id), sanitizeForFirestore(service));
-  } catch (e) {
+  } catch (e: unknown) {
     console.warn('[Firebase Cloud] Failed to save service to cloud:', e);
+    if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+      window.alert('⚠️ Não foi possível gravar o serviço na nuvem. Saia do modo Gestor e volte a entrar com o PIN.');
+    }
   }
 };
 
@@ -437,12 +600,14 @@ export const cloudDeleteService = async (id: string): Promise<void> => {
   }
 };
 
-export const cloudSaveStaffMember = async (member: StaffMember): Promise<void> => {
-  if (!dbInstance || !isConnected) return;
+export const cloudSaveStaffMember = async (member: StaffMember): Promise<boolean> => {
+  if (!dbInstance || !isConnected) return false;
   try {
     await setDoc(doc(dbInstance, 'staff', member.id), sanitizeForFirestore(member));
-  } catch (e) {
+    return true;
+  } catch (e: unknown) {
     console.warn('[Firebase Cloud] Failed to save staff to cloud:', e);
+    return false;
   }
 };
 
@@ -464,39 +629,70 @@ export const cloudSaveConfig = async (config: BusinessConfig): Promise<void> => 
   }
 };
 
+export interface CloudSyncFailure {
+  collection: string;
+  id: string;
+  reason: string;
+}
+
 /**
  * Seeds all local data up to Firestore immediately (One-click Cloud Sync).
+ * Um documento rejeitado NÃO aborta a sincronização: os restantes
+ * (incl. equipa/fotos) são enviados na mesma e as falhas são reportadas
+ * com coleção, id e motivo.
  */
 export const syncAllLocalToCloud = async (
   appointments: Appointment[],
   services: Service[],
   staff: StaffMember[],
   config: BusinessConfig
-): Promise<{ success: boolean; count: number; error?: string }> => {
+): Promise<{ success: boolean; count: number; error?: string; failures?: CloudSyncFailure[] }> => {
   if (!dbInstance || !isConnected) {
     return { success: false, count: 0, error: 'Firebase não está conectado ou configurado.' };
   }
 
-  try {
-    let count = 0;
-    for (const a of appointments) {
-      await setDoc(doc(dbInstance, 'appointments', a.id), sanitizeForFirestore(a));
-      await setDoc(doc(dbInstance, 'bookedSlots', a.id), sanitizeForFirestore(toBookedSlot(a)));
-      count++;
-    }
-    for (const s of services) {
-      await setDoc(doc(dbInstance, 'services', s.id), sanitizeForFirestore(s));
-      count++;
-    }
-    for (const st of staff) {
-      await setDoc(doc(dbInstance, 'staff', st.id), sanitizeForFirestore(st));
-      count++;
-    }
-    await setDoc(doc(dbInstance, 'settings', 'businessConfig'), sanitizeForFirestore(config));
-    count++;
+  const failures: CloudSyncFailure[] = [];
+  let count = 0;
 
-    return { success: true, count };
-  } catch (e: any) {
-    return { success: false, count: 0, error: e?.message || 'Erro ao sincronizar com a nuvem' };
+  const push = async (collectionName: string, id: string, data: unknown) => {
+    try {
+      await setDoc(doc(dbInstance!, collectionName, id), sanitizeForFirestore(data));
+      count++;
+    } catch (e: any) {
+      failures.push({
+        collection: collectionName,
+        id,
+        reason: e?.message || 'erro desconhecido',
+      });
+    }
+  };
+
+  // Equipa e serviços primeiro: uma marcação inválida não pode bloquear fotos/equipa.
+  for (const st of staff) {
+    await push('staff', st.id, st);
   }
+  for (const s of services) {
+    await push('services', s.id, s);
+  }
+  for (const a of appointments) {
+    await push('appointments', a.id, a);
+    await push('bookedSlots', a.id, toBookedSlot(a));
+  }
+  await push('settings', 'businessConfig', config);
+
+  if (failures.length === 0) {
+    return { success: true, count, failures };
+  }
+
+  const preview = failures
+    .slice(0, 5)
+    .map(f => `${f.collection}/${f.id}: ${f.reason}`)
+    .join('\n');
+  const extra = failures.length > 5 ? `\n…e mais ${failures.length - 5}.` : '';
+  return {
+    success: false,
+    count,
+    failures,
+    error: `${count} registos sincronizados, mas ${failures.length} falharam:\n${preview}${extra}`,
+  };
 };

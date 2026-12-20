@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, SafeAreaView, StatusBar, Platform } from 'react-native';
 import * as Updates from 'expo-updates';
+import * as Notifications from 'expo-notifications';
 import { AppProvider, useApp } from './src/context/AppContext';
 import { Header } from './src/components/Header';
 import { RoleSelectorModal } from './src/components/RoleSelectorModal';
@@ -13,36 +14,51 @@ import { StaffView } from './src/screens/StaffView';
 import { AdminConfigView } from './src/screens/AdminConfigView';
 import { Appointment, SalonBranch } from './src/types';
 import { SplashScreen } from './src/components/SplashScreen';
+import { OpeningNoticeOverlay } from './src/components/OpeningNoticeOverlay';
 import { BookingSuccessModal } from './src/components/BookingSuccessModal';
 import { subscribeToSingleAppointment } from './src/services/firebaseService';
 import { PENDING_STRIPE_APPOINTMENT_KEY } from './src/services/stripeService';
+
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
 
 function MainScreen() {
   const { role, setRole, activeBranch, setActiveBranch, activeNotification, dismissNotification, cloudConnected } = useApp();
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [inBookingFlow, setInBookingFlow] = useState(false);
-  const [stripeReturnAppointmentId, setStripeReturnAppointmentId] = useState<string | null>(null);
-  const [stripeReturnAppointment, setStripeReturnAppointment] = useState<Appointment | null>(null);
-
-  // Deteta retorno do Stripe Checkout na Web (?stripe_status=success|cancelled&appointmentId=...)
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  const [stripeReturnAppointmentId, setStripeReturnAppointmentId] = useState<string | null>(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
     try {
       const params = new URLSearchParams(window.location.search);
       const status = params.get('stripe_status');
       const appId = params.get('appointmentId') || window.sessionStorage?.getItem(PENDING_STRIPE_APPOINTMENT_KEY);
-      if (status && appId) {
-        setStripeReturnAppointmentId(appId);
-        window.sessionStorage?.removeItem(PENDING_STRIPE_APPOINTMENT_KEY);
-        // Limpa query params da barra de endereço sem recarregar a página
-        const cleanUrl = `${window.location.origin}${window.location.pathname}`;
-        window.history.replaceState({}, document.title, cleanUrl);
-      }
+      return status && appId ? appId : null;
     } catch {
-      // ignore URL parsing errors
+      return null;
     }
-  }, []);
+  });
+  const [stripeReturnAppointment, setStripeReturnAppointment] = useState<Appointment | null>(null);
+
+  // Limpa query params de retorno do Stripe Checkout na Web (?stripe_status=success|cancelled&appointmentId=...)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !stripeReturnAppointmentId) return;
+    try {
+      window.sessionStorage?.removeItem(PENDING_STRIPE_APPOINTMENT_KEY);
+      const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+    } catch {
+      // ignore URL cleanup errors
+    }
+  }, [stripeReturnAppointmentId]);
 
   useEffect(() => {
     if (!stripeReturnAppointmentId || !cloudConnected) return;
@@ -185,6 +201,7 @@ function MainScreen() {
 
 export default function App() {
   const [splashDone, setSplashDone] = useState(false);
+  const [openingNoticeDone, setOpeningNoticeDone] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === 'web' || __DEV__) return;
@@ -214,6 +231,14 @@ export default function App() {
         {!splashDone && (
           <View style={styles.splashOverlay}>
             <SplashScreen onFinished={() => setSplashDone(true)} />
+          </View>
+        )}
+        {splashDone && !openingNoticeDone && (
+          <View style={styles.splashOverlay}>
+            <OpeningNoticeOverlay
+              durationMs={5000}
+              onFinished={() => setOpeningNoticeDone(true)}
+            />
           </View>
         )}
       </View>

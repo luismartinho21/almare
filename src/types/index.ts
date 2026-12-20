@@ -157,6 +157,20 @@ export interface Appointment {
   stripeSessionId?: string;
   stripePaymentIntentId?: string;
   paidAt?: string;
+  // Ifthenpay MB WAY (escritos pelo servidor)
+  paymentProvider?: 'stripe' | 'ifthenpay';
+  ifthenpayOrderId?: string;
+  ifthenpayRequestId?: string;
+  // Remarcação (histórico e controlo de limite do cliente)
+  rescheduleCount?: number;
+  rescheduledAt?: string;
+  rescheduledBy?: 'client' | 'gestor';
+  rescheduledFrom?: {
+    date: string;
+    timeSlot: string;
+    staffId?: string;
+    staffName?: string;
+  };
 }
 
 export interface ClientHistoryNote {
@@ -212,4 +226,7 @@ export interface BusinessConfig {
   // Integração Stripe Checkout (chaves secretas vivem apenas no servidor)
   paymentApiBaseUrl?: string;
   stripeEnabled?: boolean;
+  // Ifthenpay MB WAY (as chaves vivem apenas no servidor)
+  ifthenpayEnabled?: boolean;
+  ifthenpayApiBaseUrl?: string;
 }

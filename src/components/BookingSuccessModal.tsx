@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -16,18 +16,26 @@ import { useApp } from '../context/AppContext';
 import { Theme } from '../constants/theme';
 import { subscribeToSingleAppointment } from '../services/firebaseService';
 import {
-  isStripeCheckoutConfigured,
-  createStripeCheckoutSession,
-  openStripeCheckoutUrl,
   calculateDepositBreakdown,
 } from '../services/stripeService';
 import {
-  getTwoHoursBeforeDateTime,
+  isIfthenpayConfigured,
+  requestMbWayPayment,
+  requestIfthenpayCardPayment,
+  openIfthenpayCardUrl,
+} from '../services/ifthenpayService';
+import {
+  REMINDER_LEAD_OPTIONS,
+  getReminderDateTime,
+  getDefaultReminderMinutes,
+  formatLeadTimeLabel,
+  formatTimeUntilAppointment,
   formatTimeHHMM,
   formatDatePT,
   addToDeviceCalendar,
   openGoogleCalendar,
-  scheduleTwoHourReminder,
+  scheduleReminder,
+  cancelScheduledReminder,
   formatWhatsAppPhone,
 } from '../utils/reminderHelper';
 
@@ -42,17 +50,24 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
   appointment,
   onClose,
 }) => {
-  const { config, appointments, cloudConnected, updateAppointmentReminder, updateAppointmentPaymentStatus, updateAppointmentStripeFields } = useApp();
-  const [reminderActive, setReminderActive] = useState<boolean>(true);
+  const { config, appointments, cloudConnected, updateAppointmentReminder, updateAppointmentPaymentStatus } = useApp();
+  const [reminderOverride, setReminderOverride] = useState<{
+    appointmentId: string;
+    active: boolean;
+    minutes: number;
+  } | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [showCalendarMenu, setShowCalendarMenu] = useState<boolean>(false);
   const [copiedPaymentField, setCopiedPaymentField] = useState<'iban' | 'nib' | 'entity' | 'ref' | null>(null);
   const [markingPaidLoading, setMarkingPaidLoading] = useState<boolean>(false);
   const [cloudLiveAppointment, setCloudLiveAppointment] = useState<Appointment | null>(null);
-  const [resumingStripe, setResumingStripe] = useState<boolean>(false);
   const [stripeError, setStripeError] = useState<string | null>(null);
+  const [mbWayLoading, setMbWayLoading] = useState<boolean>(false);
+  const [mbWaySent, setMbWaySent] = useState<boolean>(false);
+  const [ccardLoading, setCcardLoading] = useState<boolean>(false);
+  const [secondsLeft, setSecondsLeft] = useState<number>(600);
 
-  // Subscrição em tempo real ao documento específico no Firestore (reflete webhook Stripe em <1s mesmo em Modo Cliente)
+  // Subscrição em tempo real ao documento específico no Firestore (modo Gestor/Staff)
   useEffect(() => {
     if (!visible || !appointment?.id || !cloudConnected) {
       return;
@@ -66,6 +81,80 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
       if (unsub) unsub();
     };
   }, [visible, appointment?.id, cloudConnected]);
+
+  // Polling seguro ao servidor (sem PII) para confirmar pagamento em tempo real no Modo Cliente (RGPD)
+  useEffect(() => {
+    if (!visible || !appointment?.id || !config.ifthenpayApiBaseUrl) return;
+    const currentStatus = (cloudLiveAppointment || appointment).paymentStatus;
+    if (currentStatus === 'paid' || currentStatus === 'deposit_paid') return;
+
+    const base = config.ifthenpayApiBaseUrl.trim().replace(/\/+$/, '');
+    let active = true;
+
+    const checkStatus = async () => {
+      try {
+        const res = await fetch(
+          `${base}/payment-status?appointmentId=${encodeURIComponent(appointment.id)}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (
+          active &&
+          data?.ok &&
+          (data.paymentStatus === 'paid' || data.paymentStatus === 'deposit_paid')
+        ) {
+          setCloudLiveAppointment(prev => ({
+            ...(prev || appointment),
+            paymentStatus: data.paymentStatus,
+            amountPaid: typeof data.amountPaid === 'number' ? data.amountPaid : prev?.amountPaid,
+            depositPercent: data.depositPercent || prev?.depositPercent,
+            paidAt: data.paidAt || prev?.paidAt,
+          }));
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    checkStatus();
+    const timer = setInterval(checkStatus, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [visible, appointment, cloudLiveAppointment, config.ifthenpayApiBaseUrl]);
+
+  // Temporizador de 10 minutos para concluir o pré-pagamento (cancela e liberta vaga se expirar)
+  useEffect(() => {
+    if (!visible || !appointment?.id || !config.ifthenpayEnabled) return;
+    const currentStatus = (cloudLiveAppointment || appointment).paymentStatus;
+    if (currentStatus === 'paid' || currentStatus === 'deposit_paid') return;
+
+    const createdMs = appointment.createdAt ? new Date(appointment.createdAt).getTime() : Date.now();
+    const deadlineMs = (Number.isFinite(createdMs) ? createdMs : Date.now()) + 10 * 60 * 1000;
+    let cancelled = false;
+
+    const tick = () => {
+      const remaining = Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining === 0 && !cancelled) {
+        cancelled = true;
+        const base = (config.ifthenpayApiBaseUrl || 'https://europe-west1-almare-553e8.cloudfunctions.net/ifthenpayApi')
+          .trim()
+          .replace(/\/+$/, '');
+        fetch(`${base}/cancel-unpaid`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ appointmentId: appointment.id }),
+        }).catch(() => {});
+        onClose();
+      }
+    };
+
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [visible, appointment, cloudLiveAppointment, config.ifthenpayEnabled, config.ifthenpayApiBaseUrl, onClose]);
 
   if (!appointment) return null;
 
@@ -82,38 +171,51 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
   const paymentStatus = liveAppointment.experiencePaymentStatus || (isExperience ? 'pending' : undefined);
   const isClientMarkedPaid = paymentStatus === 'client_reported_paid' || paymentStatus === 'paid';
 
-  // Estado Stripe (pré-pagamento online 50% / 100%)
+  // Estado do pré-pagamento online MB WAY (50% / 100%)
   const stripeStatus = liveAppointment.paymentStatus;
-  const stripeReady = isStripeCheckoutConfigured(config);
-  const showStripeCard = Boolean(stripeStatus) || stripeReady;
+  const ifthenpayReady = isIfthenpayConfigured(config);
+  const onlineReady = ifthenpayReady;
+  const showStripeCard = Boolean(stripeStatus) || onlineReady;
   const chosenDepositPercent: 50 | 100 = liveAppointment.depositPercent === 100 ? 100 : 50;
   const depositCalc = calculateDepositBreakdown(liveAppointment.servicePrice, chosenDepositPercent);
   const amountPaidOnline =
     typeof liveAppointment.amountPaid === 'number' ? liveAppointment.amountPaid : 0;
   const remainingAfterOnline = Math.max(0, liveAppointment.servicePrice - amountPaidOnline);
   const isStripePaid = stripeStatus === 'paid' || stripeStatus === 'deposit_paid';
-  const isStripePending = stripeStatus === 'pending' || (!stripeStatus && stripeReady);
+  const isStripePending = (stripeStatus === 'pending' || (!stripeStatus && onlineReady)) && liveAppointment.servicePrice > 0;
+  const isAwaitingPayment = isStripePending || (isExperience && !isClientMarkedPaid);
 
-  const handleResumeStripePayment = async (percentOverride?: 50 | 100) => {
-    if (!config.paymentApiBaseUrl) return;
+  const handlePayWithIfthenpayCard = async () => {
+    if (!config.ifthenpayApiBaseUrl) return;
     setStripeError(null);
-    setResumingStripe(true);
+    setCcardLoading(true);
     try {
-      const targetPercent = percentOverride || chosenDepositPercent;
-      const session = await createStripeCheckoutSession(config.paymentApiBaseUrl, {
+      const res = await requestIfthenpayCardPayment(config.ifthenpayApiBaseUrl, {
         appointmentId: liveAppointment.id,
-        depositPercent: targetPercent,
+        depositPercent: chosenDepositPercent,
       });
-      await updateAppointmentStripeFields(liveAppointment.id, {
-        stripeSessionId: session.sessionId,
-        depositPercent: targetPercent,
-        paymentStatus: 'pending',
-      });
-      await openStripeCheckoutUrl(session.checkoutUrl);
+      await openIfthenpayCardUrl(res.paymentUrl);
     } catch (err: unknown) {
-      setStripeError(err instanceof Error ? err.message : 'Erro ao retomar pagamento Stripe.');
+      setStripeError(err instanceof Error ? err.message : 'Erro ao iniciar pagamento por cartão.');
     } finally {
-      setResumingStripe(false);
+      setCcardLoading(false);
+    }
+  };
+
+  const handlePayWithMbWay = async () => {
+    if (!config.ifthenpayApiBaseUrl) return;
+    setStripeError(null);
+    setMbWayLoading(true);
+    try {
+      await requestMbWayPayment(config.ifthenpayApiBaseUrl, {
+        appointmentId: liveAppointment.id,
+        depositPercent: chosenDepositPercent,
+      });
+      setMbWaySent(true);
+    } catch (err: unknown) {
+      setStripeError(err instanceof Error ? err.message : 'Erro ao enviar pedido MB WAY.');
+    } finally {
+      setMbWayLoading(false);
     }
   };
 
@@ -131,9 +233,23 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
   const hasBankTransfer = Boolean(ibanNumber || nibNumber);
   const hasMultibanco = Boolean(multibancoEntity && multibancoReference);
 
-  const twoHoursBeforeObj = getTwoHoursBeforeDateTime(liveAppointment.date, liveAppointment.timeSlot);
-  const twoHoursBeforeTime = formatTimeHHMM(twoHoursBeforeObj);
+  const now = new Date();
+  const defaultReminderMinutes = getDefaultReminderMinutes(liveAppointment.date, liveAppointment.timeSlot, now);
+  const hasOverride = reminderOverride && reminderOverride.appointmentId === liveAppointment.id;
+  const reminderMinutes = hasOverride ? reminderOverride.minutes : (defaultReminderMinutes ?? 15);
+  const reminderActive = hasOverride ? reminderOverride.active : defaultReminderMinutes !== null;
+  const reminderDateObj = getReminderDateTime(liveAppointment.date, liveAppointment.timeSlot, reminderMinutes);
+  const reminderTimeStr = formatTimeHHMM(reminderDateObj);
+  const reminderDateStr = formatDatePT(
+    `${reminderDateObj.getFullYear()}-${String(reminderDateObj.getMonth() + 1).padStart(2, '0')}-${String(reminderDateObj.getDate()).padStart(2, '0')}`
+  );
   const appointmentDatePT = formatDatePT(liveAppointment.date);
+  const validLeadOptions = REMINDER_LEAD_OPTIONS.filter(
+    opt => getReminderDateTime(liveAppointment.date, liveAppointment.timeSlot, opt.minutes).getTime() > now.getTime()
+  );
+  const isSelectedLeadValid = reminderDateObj.getTime() > now.getTime();
+  const activeLeadLabel = formatLeadTimeLabel(reminderMinutes);
+  const timeUntilText = formatTimeUntilAppointment(liveAppointment.date, liveAppointment.timeSlot, now);
 
   const handleCopyText = async (value: string, field: 'iban' | 'nib' | 'entity' | 'ref') => {
     try {
@@ -159,7 +275,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
 
   const handleSendExperienceProofWhatsApp = () => {
     const restName = liveAppointment.experienceSelection?.restaurantName || 'Restaurante Parceiro';
-    const menuName = liveAppointment.experienceSelection?.menuName || 'Voucher Selecionado';
+    const menuName = liveAppointment.experienceSelection?.menuName || 'Menu Selecionado';
     const msg = encodeURIComponent(
       `Olá ${shopName}! ✨ Fiz a reserva da ${liveAppointment.serviceName} para o dia ${appointmentDatePT} às ${liveAppointment.timeSlot} em nome de ${liveAppointment.clientName} (Restaurante: ${restName} • ${menuName}).\n\nEnvio por aqui o comprovativo de pagamento por NIB/IBAN ou Entidade/Referência (${liveAppointment.servicePrice.toFixed(2)} €) para validação final.`
     );
@@ -175,59 +291,111 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
     Linking.openURL(`https://wa.me/${cleanPhone}?text=${msg}`);
   };
 
+  const handleSelectReminderMinutes = async (minutes: number) => {
+    setReminderOverride({ appointmentId: liveAppointment.id, active: true, minutes });
+    try {
+      await updateAppointmentReminder(liveAppointment.id, true);
+      const res = await scheduleReminder(liveAppointment, shopName, minutes);
+      setFeedbackMsg(res.success ? `✓ ${res.message}` : res.message);
+    } catch {
+      setFeedbackMsg('Erro ao atualizar lembrete.');
+    }
+  };
+
   const handleToggleReminder = async () => {
     try {
       const nextState = !reminderActive;
-      setReminderActive(nextState);
-      await updateAppointmentReminder(appointment.id, nextState);
+      if (nextState && !isSelectedLeadValid) {
+        const best = getDefaultReminderMinutes(liveAppointment.date, liveAppointment.timeSlot);
+        if (best === null) {
+          setFeedbackMsg(`A sua marcação é ${timeUntilText} — já está quase na hora!`);
+          return;
+        }
+        await handleSelectReminderMinutes(best);
+        return;
+      }
+
+      setReminderOverride({ appointmentId: liveAppointment.id, active: nextState, minutes: reminderMinutes });
+      await updateAppointmentReminder(liveAppointment.id, nextState);
 
       if (nextState) {
-        const res = await scheduleTwoHourReminder(appointment, shopName);
-        setFeedbackMsg(`✓ Notificação ativa: alerta agendado para as ${twoHoursBeforeTime} (2h antes).`);
+        const res = await scheduleReminder(liveAppointment, shopName, reminderMinutes);
+        setFeedbackMsg(res.success ? `✓ ${res.message}` : res.message);
       } else {
+        await cancelScheduledReminder(liveAppointment.id);
         setFeedbackMsg('Lembrete automático desativado.');
       }
-    } catch (e) {
+    } catch {
       setFeedbackMsg('Erro ao atualizar lembrete.');
     }
   };
 
   const handleAddDeviceCalendar = () => {
-    const ok = addToDeviceCalendar(appointment, shopName, shopAddress);
+    const mins = isSelectedLeadValid ? reminderMinutes : 15;
+    const ok = addToDeviceCalendar(liveAppointment, shopName, shopAddress, mins);
     if (ok) {
-      setFeedbackMsg(`✓ Ficheiro de calendário com alarme 2h antes (${twoHoursBeforeTime}) pronto!`);
+      setFeedbackMsg(`✓ Ficheiro de calendário com alarme ${formatLeadTimeLabel(mins)} antes pronto!`);
       setShowCalendarMenu(false);
     }
   };
 
   const handleOpenGoogleCalendar = () => {
-    openGoogleCalendar(appointment, shopName, shopAddress);
+    const mins = isSelectedLeadValid ? reminderMinutes : 15;
+    openGoogleCalendar(liveAppointment, shopName, shopAddress, mins);
     setFeedbackMsg(`✓ Google Calendar aberto para a marcação.`);
     setShowCalendarMenu(false);
   };
 
+  const handleCancelUnpaidAndClose = async () => {
+    if (appointment?.id) {
+      const base = (
+        config.ifthenpayApiBaseUrl ||
+        'https://europe-west1-almare-553e8.cloudfunctions.net/ifthenpayApi'
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      await fetch(`${base}/cancel-unpaid`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appointmentId: appointment.id }),
+      }).catch(() => {});
+    }
+    onClose();
+  };
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={isStripePending && ifthenpayReady ? handleCancelUnpaidAndClose : onClose}
+    >
+      <View style={styles.overlay}>
         <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={isStripePending && ifthenpayReady ? undefined : onClose}
+        />
+        <View
           style={[
             styles.card,
             isBarber ? styles.cardBarber : styles.cardBeauty,
           ]}
-          onPress={e => e.stopPropagation()}
         >
           <ScrollView
+            style={styles.scrollView}
             contentContainerStyle={styles.scrollInner}
-            showsVerticalScrollIndicator={false}
+            showsVerticalScrollIndicator={true}
+            nestedScrollEnabled={true}
+            keyboardShouldPersistTaps="handled"
           >
             <View
               style={[
                 styles.iconCircle,
-                isExperience && !isClientMarkedPaid && { backgroundColor: '#F59E0B' },
+                isAwaitingPayment && { backgroundColor: '#F59E0B' },
               ]}
             >
               <Text style={styles.checkIcon}>
-                {isExperience && !isClientMarkedPaid ? '⏳' : '✓'}
+                {isAwaitingPayment ? '⏳' : '✓'}
               </Text>
             </View>
 
@@ -236,12 +404,11 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                 paddingHorizontal: 12,
                 paddingVertical: 4,
                 borderRadius: 20,
-                backgroundColor:
-                  isExperience && !isClientMarkedPaid
-                    ? (isBarber ? '#2B2112' : '#FEF3C7')
-                    : (isBarber ? '#2B2515' : '#FEF3C7'),
+                backgroundColor: isAwaitingPayment
+                  ? (isBarber ? '#2B2112' : '#FEF3C7')
+                  : (isBarber ? '#2B2515' : '#FEF3C7'),
                 borderWidth: 1,
-                borderColor: isExperience && !isClientMarkedPaid ? '#F59E0B' : accentColor,
+                borderColor: isAwaitingPayment ? '#F59E0B' : accentColor,
                 marginBottom: 8,
               }}
             >
@@ -249,11 +416,15 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                 style={{
                   fontSize: 11,
                   fontWeight: '900',
-                  color: isExperience && !isClientMarkedPaid ? '#F59E0B' : accentColor,
+                  color: isAwaitingPayment ? '#F59E0B' : accentColor,
                   letterSpacing: 0.5,
                 }}
               >
-                {isExperience
+                {isStripePending
+                  ? `⏳ A AGUARDAR PAGAMENTO (${chosenDepositPercent}% OBRIGATÓRIO)`
+                  : isStripePaid
+                  ? '✅ PAGAMENTO CONFIRMADO • MARCAÇÃO GARANTIDA'
+                  : isExperience
                   ? isClientMarkedPaid
                     ? '✅ PAGAMENTO INDICADO • ENVIADO AO GESTOR'
                     : '⏳ PRÉ-RESERVA PENDENTE DE PAGAMENTO'
@@ -262,23 +433,27 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
             </View>
 
             <Text style={[styles.title, isBarber ? styles.titleBarber : styles.titleBeauty]}>
-              {isExperience
+              {isStripePending
+                ? 'Aguarda Confirmação de Pagamento'
+                : isStripePaid
+                ? 'Marcação Confirmada e Paga!'
+                : isExperience
                 ? isClientMarkedPaid
                   ? 'Confirmação Enviada ao Gestor!'
                   : 'Marcação Pendente de Pagamento'
                 : 'Marcação Efetuada com Sucesso!'}
             </Text>
             <Text style={{ fontSize: 13, fontWeight: '800', color: accentColor, textAlign: 'center', marginBottom: 6 }}>
-              {isExperience
-                ? isClientMarkedPaid
-                  ? `✨ Obrigado ${liveAppointment.clientName}! O gestor já recebeu a confirmação da marcação e do pagamento.`
-                  : `✨ ${liveAppointment.clientName}, falta apenas efetuar e indicar o pagamento abaixo.`
+              {isStripePending
+                ? `✨ ${liveAppointment.clientName}, aprove o pedido na app MB WAY ou conclua o pagamento por Cartão abaixo.`
+                : isExperience && isClientMarkedPaid && !isStripePaid
+                ? `✨ Obrigado ${liveAppointment.clientName}! O gestor já recebeu a confirmação da marcação e do pagamento.`
                 : `✨ Parabéns ${liveAppointment.clientName}, aguardamos a sua visita!`}
             </Text>
             <Text style={[styles.subTitle, isBarber ? styles.subTitleBarber : styles.subTitleBeauty]}>
               O horário de <Text style={[styles.boldText, { color: accentColor }]}>{liveAppointment.timeSlot}</Text> no dia{' '}
               <Text style={[styles.boldText, { color: accentColor }]}>{appointmentDatePT}</Text>{' '}
-              {isExperience && !isClientMarkedPaid ? 'está pré-reservado e pendente de pagamento.' : 'ficou reservado.'}
+              {isAwaitingPayment ? 'fica confirmado automaticamente assim que o pagamento for concluído.' : 'ficou reservado.'}
             </Text>
 
             {/* Appointment Ticket */}
@@ -321,7 +496,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                       {appointment.experienceSelection.restaurantName}
                     </Text>
                     <Text style={[styles.valueSmall, isBarber ? styles.valueSmallBarber : styles.valueSmallBeauty, { textAlign: 'right', marginTop: 2 }]}>
-                      Voucher: {appointment.experienceSelection.menuName}
+                      Menu: {appointment.experienceSelection.menuName}
                     </Text>
                   </View>
                 </View>
@@ -344,14 +519,16 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
               <View style={styles.ticketRow}>
                 <Text style={styles.label}>Pagamento:</Text>
                 <Text style={[styles.valueSmall, isBarber ? styles.valueSmallBarber : styles.valueSmallBeauty]}>
-                  Mínimo 50% ({(appointment.servicePrice * 0.5).toFixed(2)} €) no agendamento
+                  {chosenDepositPercent === 100
+                    ? `Obrigatório 100% (${depositCalc.amountNow.toFixed(2)} €) — Signature`
+                    : `Obrigatório 50% (${depositCalc.amountNow.toFixed(2)} €) no agendamento`}
                 </Text>
               </View>
 
               <View style={styles.ticketRow}>
                 <Text style={styles.label}>Cancelamento:</Text>
                 <Text style={[styles.valueSmall, isBarber ? styles.valueSmallBarber : styles.valueSmallBeauty]}>
-                  Até 25h antes c/ reembolso (após prazo, não reembolsado)
+                  Até 24h antes c/ reembolso (após prazo, não reembolsado)
                 </Text>
               </View>
             </View>
@@ -399,7 +576,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                     : stripeStatus === 'deposit_paid'
                     ? `✅ SINAL 50% PAGO (${amountPaidOnline.toFixed(2)} €)`
                     : stripeStatus === 'refunded'
-                    ? '↺ REEMBOLSADO VIA STRIPE'
+                    ? '↺ REEMBOLSADO'
                     : '⏳ A AGUARDAR PAGAMENTO ONLINE'}
                 </Text>
 
@@ -413,14 +590,14 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                   {stripeStatus === 'paid'
                     ? 'O valor total foi liquidado online com sucesso. Não tem nada a pagar no salão.'
                     : stripeStatus === 'deposit_paid'
-                    ? `Sinal confirmado via Stripe! Restante a pagar presencialmente no salão: ${remainingAfterOnline.toFixed(2)} €.`
+                    ? `Sinal confirmado via Ifthenpay! Restante a pagar presencialmente no salão: ${remainingAfterOnline.toFixed(2)} €.`
                     : stripeStatus === 'refunded'
                     ? 'O valor pago online foi reembolsado para o seu método de pagamento original.'
-                    : `Pré-pagamento selecionado: ${chosenDepositPercent}% (${depositCalc.amountNow.toFixed(2)} €)${
+                    : `Pagamento obrigatório: ${chosenDepositPercent}% (${depositCalc.amountNow.toFixed(2)} €)${
                         chosenDepositPercent === 50
                           ? ` • Restantes ${depositCalc.remainingAtSalon.toFixed(2)} € no salão.`
-                          : ' • Total online.'
-                      } O estado atualiza automaticamente assim que concluir o pagamento.`}
+                          : ' • Total online (Signature).'
+                      } O estado avança automaticamente assim que concluir o pagamento.`}
                 </Text>
 
                 {stripeError ? (
@@ -429,28 +606,72 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                   </Text>
                 ) : null}
 
-                {isStripePending && stripeReady && (
-                  <TouchableOpacity
-                    style={{
-                      marginTop: 10,
-                      backgroundColor: '#635BFF',
-                      paddingVertical: 11,
-                      paddingHorizontal: 14,
-                      borderRadius: 10,
-                      alignItems: 'center',
-                    }}
-                    onPress={() => handleResumeStripePayment()}
-                    disabled={resumingStripe}
-                    activeOpacity={0.85}
-                  >
-                    {resumingStripe ? (
-                      <ActivityIndicator color="#FFFFFF" size="small" />
-                    ) : (
-                      <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' }}>
-                        💳 Retomar Pagamento ({depositCalc.amountNow.toFixed(2)} €)
+                {isStripePending && ifthenpayReady && (
+                  <>
+                    <View
+                      style={{
+                        backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                        borderColor: '#F59E0B',
+                        borderWidth: 1,
+                        borderRadius: 10,
+                        paddingVertical: 8,
+                        paddingHorizontal: 10,
+                        marginTop: 10,
+                      }}
+                    >
+                      <Text style={{ color: isBarber ? '#FDE68A' : '#92400E', fontSize: 12, fontWeight: '800', textAlign: 'center' }}>
+                        ⏳ Tem {String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:{String(secondsLeft % 60).padStart(2, '0')} para concluir o pagamento. Após 10 minutos a reserva é cancelada automaticamente.
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={{
+                        marginTop: 10,
+                        backgroundColor: '#D3001C',
+                        paddingVertical: 11,
+                        paddingHorizontal: 14,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                      }}
+                      onPress={handlePayWithMbWay}
+                      disabled={mbWayLoading || mbWaySent}
+                      activeOpacity={0.85}
+                    >
+                      {mbWayLoading ? (
+                        <ActivityIndicator color="#FFFFFF" size="small" />
+                      ) : (
+                        <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' }}>
+                          📱 {mbWaySent ? 'Pedido enviado' : 'Pagar por MB WAY'} ({depositCalc.amountNow.toFixed(2)} €)
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                    {mbWaySent && (
+                      <Text style={{ color: '#10B981', fontSize: 11, fontWeight: '700', marginTop: 6, textAlign: 'center' }}>
+                        Aprove o pagamento na app MB WAY do número {liveAppointment.clientPhone}. O estado atualiza sozinho.
                       </Text>
                     )}
-                  </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={{
+                        marginTop: 8,
+                        backgroundColor: '#1D4ED8',
+                        paddingVertical: 11,
+                        paddingHorizontal: 14,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                      }}
+                      onPress={handlePayWithIfthenpayCard}
+                      disabled={ccardLoading || mbWayLoading}
+                      activeOpacity={0.85}
+                    >
+                      {ccardLoading ? (
+                        <ActivityIndicator color="#FFFFFF" size="small" />
+                      ) : (
+                        <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' }}>
+                          💳 Pagar com Cartão ({depositCalc.amountNow.toFixed(2)} €)
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </>
                 )}
               </View>
             )}
@@ -477,7 +698,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                 >
                   {isClientMarkedPaid
                     ? '✅ PAGAMENTO INDICADO PELO CLIENTE'
-                    : '💳 PRÉ-PAGAMENTO (MÍN. 50% NO AGENDAMENTO • ATÉ 25H ANTES)'}
+                    : '💳 PRÉ-PAGAMENTO (MÍN. 50% NO AGENDAMENTO • ATÉ 24H ANTES)'}
                 </Text>
 
                 {isClientMarkedPaid ? (
@@ -751,38 +972,90 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
               <View style={styles.reminderCardHeader}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.reminderCardTitle, { color: accentColor }]}>
-                    LEMBRETE 2 HORAS ANTES
+                    LEMBRETE DA MARCAÇÃO
                   </Text>
                   <Text style={[styles.reminderCardSub, isBarber ? styles.reminderCardSubBarber : styles.reminderCardSubBeauty]}>
-                    Notificação automática às <Text style={{ fontWeight: '800' }}>{twoHoursBeforeTime}</Text> do dia {appointmentDatePT}.
+                    {validLeadOptions.length === 0 ? (
+                      <>
+                        A sua marcação é <Text style={{ fontWeight: '800' }}>{timeUntilText}</Text> — já está quase na hora!
+                      </>
+                    ) : reminderActive && isSelectedLeadValid ? (
+                      <>
+                        Notificação automática às <Text style={{ fontWeight: '800' }}>{reminderTimeStr}</Text> do dia {reminderDateStr} ({activeLeadLabel} antes).
+                      </>
+                    ) : (
+                      <>Escolha com quanto tempo de antecedência quer ser avisado:</>
+                    )}
                   </Text>
                 </View>
               </View>
 
+              {/* Seletor de antecedência configurável */}
+              {validLeadOptions.length > 0 && (
+                <View style={styles.leadOptionsRow}>
+                  {REMINDER_LEAD_OPTIONS.map(opt => {
+                    const isAvailable =
+                      getReminderDateTime(liveAppointment.date, liveAppointment.timeSlot, opt.minutes).getTime() >
+                      now.getTime();
+                    const isSelected = reminderActive && reminderMinutes === opt.minutes && isAvailable;
+                    return (
+                      <TouchableOpacity
+                        key={opt.minutes}
+                        style={[
+                          styles.leadChip,
+                          isBarber ? styles.leadChipBarber : styles.leadChipBeauty,
+                          isSelected && {
+                            backgroundColor: accentColor,
+                            borderColor: accentColor,
+                          },
+                          !isAvailable && styles.leadChipDisabled,
+                        ]}
+                        onPress={() => isAvailable && handleSelectReminderMinutes(opt.minutes)}
+                        disabled={!isAvailable}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            styles.leadChipText,
+                            isBarber ? styles.leadChipTextBarber : styles.leadChipTextBeauty,
+                            isSelected && { color: '#0D0D11', fontWeight: '900' },
+                            !isAvailable && { opacity: 0.4 },
+                          ]}
+                        >
+                          {opt.shortLabel}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
               {/* Toggle reminder button */}
-              <TouchableOpacity
-                style={[
-                  styles.reminderToggleBtn,
-                  reminderActive
-                    ? (isBarber ? styles.reminderToggleBtnActiveBarber : styles.reminderToggleBtnActiveBeauty)
-                    : styles.reminderToggleBtnInactive,
-                ]}
-                onPress={handleToggleReminder}
-                activeOpacity={0.8}
-              >
-                <Text
+              {validLeadOptions.length > 0 && (
+                <TouchableOpacity
                   style={[
-                    styles.reminderToggleBtnText,
-                    reminderActive
-                      ? { color: '#0D0D11' }
-                      : { color: isBarber ? '#9CA3AF' : '#6B7280' },
+                    styles.reminderToggleBtn,
+                    reminderActive && isSelectedLeadValid
+                      ? (isBarber ? styles.reminderToggleBtnActiveBarber : styles.reminderToggleBtnActiveBeauty)
+                      : styles.reminderToggleBtnInactive,
                   ]}
+                  onPress={handleToggleReminder}
+                  activeOpacity={0.8}
                 >
-                  {reminderActive
-                    ? `Notificação 2h Antes Ativada (${twoHoursBeforeTime})`
-                    : 'Ativar Notificação 2 Horas Antes'}
-                </Text>
-              </TouchableOpacity>
+                  <Text
+                    style={[
+                      styles.reminderToggleBtnText,
+                      reminderActive && isSelectedLeadValid
+                        ? { color: '#0D0D11' }
+                        : { color: isBarber ? '#9CA3AF' : '#6B7280' },
+                    ]}
+                  >
+                    {reminderActive && isSelectedLeadValid
+                      ? `Notificação Ativada (${activeLeadLabel} antes • ${reminderTimeStr})`
+                      : 'Ativar Notificação de Lembrete'}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {/* Add to Calendar / Reminders button */}
               <View style={styles.calendarActionWrapper}>
@@ -814,7 +1087,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                         Calendário do Telemóvel (Apple / Android / .ics)
                       </Text>
                       <Text style={styles.dropdownOptionHint}>
-                        Inclui alarme programado 2 horas antes
+                        Inclui alarme programado {activeLeadLabel} antes
                       </Text>
                     </TouchableOpacity>
 
@@ -847,20 +1120,32 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
               <Text style={styles.whatsappBtnText}>Contactar Salão via WhatsApp</Text>
             </TouchableOpacity>
 
-            {/* Done Button */}
-            <TouchableOpacity
-              style={[
-                styles.doneBtn,
-                { backgroundColor: accentColor },
-              ]}
-              onPress={onClose}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.doneBtnText}>Concluído</Text>
-            </TouchableOpacity>
+            {/* Done / Cancel Unpaid Button */}
+            {isStripePending && ifthenpayReady ? (
+              <TouchableOpacity
+                style={[styles.doneBtn, { backgroundColor: '#DC2626' }]}
+                onPress={handleCancelUnpaidAndClose}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.doneBtnText, { color: '#FFFFFF' }]}>
+                  ❌ Cancelar Reserva &amp; Voltar
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.doneBtn,
+                  { backgroundColor: accentColor },
+                ]}
+                onPress={onClose}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.doneBtnText}>✓ Concluído</Text>
+              </TouchableOpacity>
+            )}
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -875,11 +1160,11 @@ const styles = StyleSheet.create({
   },
   card: {
     borderRadius: 24,
-    padding: 20,
     width: '100%',
     maxWidth: 460,
-    maxHeight: '92%',
+    maxHeight: '90%',
     borderWidth: 1.5,
+    overflow: 'hidden',
   },
   cardBarber: {
     backgroundColor: '#18181E',
@@ -889,9 +1174,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderColor: '#E6D5AC',
   },
+  scrollView: {
+    width: '100%',
+    flexGrow: 0,
+    flexShrink: 1,
+  },
   scrollInner: {
     alignItems: 'center',
-    paddingBottom: 8,
+    padding: 20,
+    paddingBottom: 24,
   },
   iconCircle: {
     width: 60,
@@ -1047,6 +1338,39 @@ const styles = StyleSheet.create({
   },
   reminderCardSubBeauty: {
     color: '#4B5563',
+  },
+  leadOptionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  leadChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  leadChipBarber: {
+    backgroundColor: '#16161C',
+    borderColor: '#3F3F4A',
+  },
+  leadChipBeauty: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E5D5B5',
+  },
+  leadChipDisabled: {
+    opacity: 0.45,
+  },
+  leadChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  leadChipTextBarber: {
+    color: '#E5E7EB',
+  },
+  leadChipTextBeauty: {
+    color: '#374151',
   },
   reminderToggleBtn: {
     paddingVertical: 10,

@@ -13,7 +13,6 @@ import {
   REFUND_WINDOW_HOURS,
   isRefundEligibleBy25hRule,
   formatHoursRemainingPT,
-  requestStripeRefund,
 } from '../services/stripeService';
 
 interface CancelRefundModalProps {
@@ -37,27 +36,23 @@ export const CancelRefundModal: React.FC<CancelRefundModalProps> = ({
 }) => {
   const [loadingAction, setLoadingAction] = useState<'cancel' | 'refund' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [confirmOverrideStep, setConfirmOverrideStep] = useState<boolean>(false);
 
   if (!appointment) return null;
 
   const isBeauty = variant === 'beauty';
   const { eligible, hoursRemaining } = isRefundEligibleBy25hRule(appointment);
-  const hasStripePaid =
-    (appointment.paymentStatus === 'deposit_paid' || appointment.paymentStatus === 'paid') &&
-    Boolean(appointment.stripePaymentIntentId);
+  const hasOnlinePaid =
+    appointment.paymentStatus === 'deposit_paid' || appointment.paymentStatus === 'paid';
   const amountPaid =
     typeof appointment.amountPaid === 'number' && appointment.amountPaid > 0
       ? appointment.amountPaid
       : appointment.paymentStatus === 'paid'
       ? appointment.servicePrice
       : appointment.servicePrice * 0.5;
-  const canCallRefundApi = Boolean(hasStripePaid && paymentApiBaseUrl && paymentApiBaseUrl.trim());
 
   const handleClose = () => {
     if (loadingAction) return;
     setErrorMsg(null);
-    setConfirmOverrideStep(false);
     onClose();
   };
 
@@ -66,39 +61,9 @@ export const CancelRefundModal: React.FC<CancelRefundModalProps> = ({
     setLoadingAction('cancel');
     try {
       await onCancelWithoutRefund(appointment);
-      setConfirmOverrideStep(false);
       onClose();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao cancelar marcação.');
-    } finally {
-      setLoadingAction(null);
-    }
-  };
-
-  const handleRefundAndCancel = async (overrideWindow: boolean) => {
-    if (!paymentApiBaseUrl?.trim()) {
-      setErrorMsg('URL do servidor Stripe não configurado em Administração ➔ Sistema.');
-      return;
-    }
-    setErrorMsg(null);
-    setLoadingAction('refund');
-    try {
-      const res = await requestStripeRefund(paymentApiBaseUrl, {
-        appointmentId: appointment.id,
-        overrideWindow,
-        reason: overrideWindow
-          ? 'Exceção manual autorizada pelo Gestor (<25h)'
-          : 'Cancelamento dentro do prazo (>=25h)',
-      });
-      if (!res.refunded) {
-        setErrorMsg(res.error || 'Não foi possível concluir o reembolso na Stripe.');
-        return;
-      }
-      await onRefundSuccess(appointment, res.amountRefunded || amountPaid);
-      setConfirmOverrideStep(false);
-      onClose();
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro de rede ao contactar servidor Stripe.');
     } finally {
       setLoadingAction(null);
     }
@@ -146,34 +111,48 @@ export const CancelRefundModal: React.FC<CancelRefundModalProps> = ({
             </Text>
             <Text style={[styles.policyBody, isBeauty && { color: '#374151' }]}>
               {eligible
-                ? hasStripePaid
-                  ? `Cancelamento elegível para reembolso total do valor pago via Stripe (${amountPaid.toFixed(2)} €).`
-                  : 'Cancelamento dentro do prazo das 25h. Sem pagamento Stripe registado para reembolsar.'
-                : hasStripePaid
+                ? hasOnlinePaid
+                  ? `Cancelamento elegível para reembolso do valor pago via MB WAY (${amountPaid.toFixed(2)} €).`
+                  : 'Cancelamento dentro do prazo das 24h. Sem pré-pagamento registado para reembolsar.'
+                : hasOnlinePaid
                 ? `Faltam menos de ${REFUND_WINDOW_HOURS}h para a marcação. Segundo a política Almare, o valor pago (${amountPaid.toFixed(2)} €) não é reembolsável automaticamente.`
-                : `Faltam menos de ${REFUND_WINDOW_HOURS}h para a marcação (sem pagamento Stripe registado).`}
+                : `Faltam menos de ${REFUND_WINDOW_HOURS}h para a marcação (sem pré-pagamento registado).`}
             </Text>
           </View>
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
           {/* Ações */}
-          {hasStripePaid && eligible && canCallRefundApi && (
-            <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: '#10B981' }]}
-              onPress={() => handleRefundAndCancel(false)}
-              disabled={loadingAction !== null}
-              activeOpacity={0.85}
-            >
-              {loadingAction === 'refund' ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.primaryBtnText}>
-                  ↺ Cancelar &amp; Reembolsar Stripe ({amountPaid.toFixed(2)} €)
+          {/* MB WAY (Ifthenpay): o reembolso é feito à mão pelo Gestor (MB WAY de volta ao cliente) */}
+          {appointment.paymentProvider === 'ifthenpay' &&
+            (appointment.paymentStatus === 'deposit_paid' || appointment.paymentStatus === 'paid') && (
+              <View style={[styles.overrideConfirmBox, isBeauty && styles.overrideConfirmBoxBeauty]}>
+                <Text style={[styles.overrideConfirmText, isBeauty && { color: '#78350F' }]}>
+                  {eligible
+                    ? `Pago por MB WAY. Envie ${amountPaid.toFixed(2)} € de volta ao ${appointment.clientPhone} e depois confirme abaixo.`
+                    : `Pago por MB WAY (${amountPaid.toFixed(2)} €). Fora do prazo: sem reembolso, salvo exceção sua.`}
                 </Text>
-              )}
-            </TouchableOpacity>
-          )}
+                <TouchableOpacity
+                  style={[styles.primaryBtn, { backgroundColor: '#D97706', marginTop: 8, marginBottom: 0 }]}
+                  onPress={async () => {
+                    setLoadingAction('refund');
+                    try {
+                      await onRefundSuccess(appointment, amountPaid);
+                      onClose();
+                    } catch (err: unknown) {
+                      setErrorMsg(err instanceof Error ? err.message : 'Erro ao registar reembolso.');
+                    } finally {
+                      setLoadingAction(null);
+                    }
+                  }}
+                  disabled={loadingAction !== null}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    ↺ Já reembolsei por MB WAY &amp; Cancelar
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
           <TouchableOpacity
             style={[styles.primaryBtn, { backgroundColor: '#DC2626' }]}
@@ -185,45 +164,10 @@ export const CancelRefundModal: React.FC<CancelRefundModalProps> = ({
               <ActivityIndicator color="#FFFFFF" size="small" />
             ) : (
               <Text style={styles.primaryBtnText}>
-                {hasStripePaid ? 'Cancelar SEM Reembolso' : 'Confirmar Cancelamento'}
+                {hasOnlinePaid ? 'Cancelar SEM Reembolso' : 'Confirmar Cancelamento'}
               </Text>
             )}
           </TouchableOpacity>
-
-          {/* Override explícito do Gestor quando < 25h */}
-          {hasStripePaid && !eligible && canCallRefundApi && (
-            !confirmOverrideStep ? (
-              <TouchableOpacity
-                style={[styles.overrideBtn, isBeauty && styles.overrideBtnBeauty]}
-                onPress={() => setConfirmOverrideStep(true)}
-                disabled={loadingAction !== null}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.overrideBtnText, isBeauty && { color: '#92400E' }]}>
-                  Exceção do Gestor: Reembolsar mesmo assim ({amountPaid.toFixed(2)} €)
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={[styles.overrideConfirmBox, isBeauty && styles.overrideConfirmBoxBeauty]}>
-                <Text style={[styles.overrideConfirmText, isBeauty && { color: '#78350F' }]}>
-                  Confirma abrir exceção à regra das 25h e reembolsar {amountPaid.toFixed(2)} € via Stripe?
-                </Text>
-                <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: '#D97706', marginTop: 8, marginBottom: 0 }]}
-                  onPress={() => handleRefundAndCancel(true)}
-                  disabled={loadingAction !== null}
-                >
-                  {loadingAction === 'refund' ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
-                  ) : (
-                    <Text style={styles.primaryBtnText}>
-                      Confirmar Reembolso por Exceção ({amountPaid.toFixed(2)} €)
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            )
-          )}
 
           <TouchableOpacity
             style={[styles.closeBtn, isBeauty && styles.closeBtnBeauty]}

@@ -14,6 +14,9 @@ import {
 } from 'react-native';
 import { SalonBranch } from '../types';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
+import { ClientRescheduleModal } from '../components/ClientRescheduleModal';
+import { SalonInfoModal } from '../components/SalonInfoModal';
+import { useApp } from '../context/AppContext';
 
 interface ClientHomeViewProps {
   onSelectBranch: (branch: SalonBranch) => void;
@@ -23,9 +26,12 @@ interface ClientHomeViewProps {
 const { width } = Dimensions.get('window');
 
 export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, onOpenPinModal }) => {
+  const { config } = useApp();
   // Lado atualmente a folhear ('beauty' ou 'barber')
   const [turningBranch, setTurningBranch] = useState<'beauty' | 'barber' | null>(null);
   const [privacyModalVisible, setPrivacyModalVisible] = useState(false);
+  const [rescheduleModalVisible, setRescheduleModalVisible] = useState(false);
+  const [infoModalVisible, setInfoModalVisible] = useState(false);
   const [canShowInstallBtn, setCanShowInstallBtn] = useState<boolean>(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
     const isStandalone =
@@ -176,8 +182,7 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
     <View style={styles.homeContainer}>
       <StatusBar barStyle="light-content" backgroundColor="#0D0D11" />
 
-      {/* Camada de fundo global unificada ao rodar:
-          Sem divisão nem dobra a meio */}
+      {/* Camada de fundo global unificada ao rodar */}
       <View
         style={[
           StyleSheet.absoluteFill,
@@ -192,31 +197,6 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
         ]}
         pointerEvents="none"
       />
-
-      {/* Símbolo ALMARE centralizado no meio ao fechar a folha */}
-      {turningBranch && (
-        <Animated.View
-          style={[
-            StyleSheet.absoluteFill,
-            styles.centerEmblemWrapper,
-            {
-              opacity: emblemOpacity,
-              transform: [{ scale: emblemScale }],
-            },
-          ]}
-          pointerEvents="none"
-        >
-          <Image
-            source={
-              turningBranch === 'barber'
-                ? require('../../assets/splash_logo_transparent.png')
-                : require('../../assets/logo_beauty.png')
-            }
-            style={styles.centerEmblem}
-            resizeMode="contain"
-          />
-        </Animated.View>
-      )}
 
       <Animated.View style={[styles.cardsRow, { opacity: buttonsFadeAnim }]}>
         {/* BEAUTY — ESQUERDA (Bege com silhueta feminina de corpo inteiro) */}
@@ -368,29 +348,22 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
             )}
 
             <TouchableOpacity
-              style={styles.privacyPillBtn}
-              onPress={() => setPrivacyModalVisible(true)}
+              style={[styles.privacyPillBtn, { borderColor: '#D4AF37' }]}
+              onPress={() => setRescheduleModalVisible(true)}
               activeOpacity={0.85}
             >
-              <Text style={styles.privacyPillText}>
-                🔒 Privacidade & Cancelamento
+              <Text style={[styles.privacyPillText, { color: '#FDE68A' }]}>
+                📅 Remarcar ou Cancelar
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.privacyPillBtn}
-              onPress={() => {
-                const url = 'https://www.livroreclamacoes.pt/Inicio/';
-                if (Platform.OS === 'web' && typeof window !== 'undefined') {
-                  window.open(url, '_blank', 'noopener,noreferrer');
-                } else {
-                  Linking.openURL(url);
-                }
-              }}
-              activeOpacity={0.85}
+              style={{ justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 6 }}
+              onPress={() => setInfoModalVisible(true)}
+              activeOpacity={0.75}
             >
-              <Text style={styles.privacyPillText}>
-                📖 Livro de Reclamações
+              <Text style={[styles.privacyPillText, { color: '#E5E7EB', opacity: 0.9 }]}>
+                Horário e Morada
               </Text>
             </TouchableOpacity>
           </View>
@@ -401,6 +374,18 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
       <PrivacyPolicyModal
         visible={privacyModalVisible}
         onClose={() => setPrivacyModalVisible(false)}
+      />
+
+      <ClientRescheduleModal
+        visible={rescheduleModalVisible}
+        onClose={() => setRescheduleModalVisible(false)}
+      />
+
+      <SalonInfoModal
+        visible={infoModalVisible}
+        branch="barber"
+        config={config}
+        onClose={() => setInfoModalVisible(false)}
       />
     </View>
   );

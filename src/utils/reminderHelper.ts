@@ -1,8 +1,24 @@
-import { Linking, Platform } from 'react-native';
+﻿import { Linking, Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { Appointment, SalonBranch } from '../types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const REMINDERS_STORAGE_KEY = '@almare_scheduled_reminders';
+const REMINDER_ANDROID_CHANNEL_ID = 'almare-reminders';
+
+export interface ReminderLeadOption {
+  minutes: number;
+  label: string;
+  shortLabel: string;
+}
+
+export const REMINDER_LEAD_OPTIONS: ReminderLeadOption[] = [
+  { minutes: 15, label: '15 minutos antes', shortLabel: '15 min' },
+  { minutes: 30, label: '30 minutos antes', shortLabel: '30 min' },
+  { minutes: 60, label: '1 hora antes', shortLabel: '1h' },
+  { minutes: 120, label: '2 horas antes', shortLabel: '2h' },
+  { minutes: 1440, label: '24 horas antes', shortLabel: '24h' },
+];
 
 export interface ScheduledReminder {
   id: string;
@@ -15,6 +31,8 @@ export interface ScheduledReminder {
   date: string;
   timeSlot: string;
   notifyAt: string; // ISO string
+  minutesBefore?: number;
+  nativeNotificationId?: string;
   notified: boolean;
 }
 
@@ -28,11 +46,112 @@ export function getAppointmentDateTime(dateStr: string, timeSlotStr: string): Da
 }
 
 /**
- * Calculates exactly 2 hours before the appointment
+ * Calculates the reminder Date object for a configurable number of minutes before the appointment
+ */
+export function getReminderDateTime(
+  dateStr: string,
+  timeSlotStr: string,
+  minutesBefore = 120
+): Date {
+  const appDate = getAppointmentDateTime(dateStr, timeSlotStr);
+  return new Date(appDate.getTime() - minutesBefore * 60 * 1000);
+}
+
+/**
+ * Calculates exactly 2 hours before the appointment (backward-compatible wrapper)
  */
 export function getTwoHoursBeforeDateTime(dateStr: string, timeSlotStr: string): Date {
-  const appDate = getAppointmentDateTime(dateStr, timeSlotStr);
-  return new Date(appDate.getTime() - 2 * 60 * 60 * 1000);
+  return getReminderDateTime(dateStr, timeSlotStr, 120);
+}
+
+/**
+ * Returns a human-readable Portuguese label for a reminder lead time in minutes
+ */
+export function formatLeadTimeLabel(minutesBefore: number): string {
+  if (minutesBefore >= 1440 && minutesBefore % 1440 === 0) {
+    const days = minutesBefore / 1440;
+    return days === 1 ? '24 horas' : `${days} dias`;
+  }
+  if (minutesBefore >= 60 && minutesBefore % 60 === 0) {
+    const hours = minutesBefore / 60;
+    return hours === 1 ? '1 hora' : `${hours} horas`;
+  }
+  return `${minutesBefore} minutos`;
+}
+
+/**
+ * Returns the best default lead time (in minutes) that is still in the future, or null if < 15 min away
+ */
+export function getDefaultReminderMinutes(
+  dateStr: string,
+  timeSlotStr: string,
+  now: Date = new Date()
+): number | null {
+  const appTime = getAppointmentDateTime(dateStr, timeSlotStr).getTime();
+  const minutesUntil = Math.floor((appTime - now.getTime()) / 60000);
+
+  if (minutesUntil > 120) return 120;
+  if (minutesUntil > 60) return 60;
+  if (minutesUntil > 30) return 30;
+  if (minutesUntil > 15) return 15;
+  return null;
+}
+
+/**
+ * Formats the real remaining time until the appointment in natural Portuguese
+ */
+export function formatTimeUntilAppointment(
+  dateStr: string,
+  timeSlotStr: string,
+  now: Date = new Date()
+): string {
+  const appTime = getAppointmentDateTime(dateStr, timeSlotStr).getTime();
+  const diffMin = Math.round((appTime - now.getTime()) / 60000);
+
+  if (diffMin <= 1) return 'agora mesmo';
+  if (diffMin < 60) return `daqui a ${diffMin} minutos`;
+
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+
+  if (hours >= 24) {
+    const days = Math.round(hours / 24);
+    return days === 1 ? 'daqui a 24 horas' : `daqui a ${days} dias`;
+  }
+
+  if (mins <= 4) {
+    return hours === 1 ? 'daqui a 1 hora' : `daqui a ${hours} horas`;
+  }
+  if (mins >= 56) {
+    const roundedHours = hours + 1;
+    return roundedHours === 1 ? 'daqui a 1 hora' : `daqui a ${roundedHours} horas`;
+  }
+  return `daqui a ${hours}h${String(mins).padStart(2, '0')}`;
+}
+
+/**
+ * Builds an accurate notification message using the real remaining time to the appointment
+ */
+export function buildReminderNotificationBody(
+  rem: {
+    clientName: string;
+    serviceName: string;
+    staffName: string;
+    date: string;
+    timeSlot: string;
+  },
+  now: Date = new Date()
+): string {
+  const appDate = getAppointmentDateTime(rem.date, rem.timeSlot);
+  const sameDay =
+    appDate.getFullYear() === now.getFullYear() &&
+    appDate.getMonth() === now.getMonth() &&
+    appDate.getDate() === now.getDate();
+
+  const whenDay = sameDay ? 'hoje' : `no dia ${formatDatePT(rem.date)}`;
+  const remaining = formatTimeUntilAppointment(rem.date, rem.timeSlot, now);
+
+  return `Olá ${rem.clientName}! A sua marcação para ${rem.serviceName} com ${rem.staffName} é ${whenDay} às ${rem.timeSlot} (${remaining}). Esperamos por si!`;
 }
 
 /**
@@ -77,12 +196,13 @@ function toGoogleCalendarUTC(d: Date): string {
 }
 
 /**
- * Builds the .ics file content with an integrated 2-hour before alarm
+ * Builds the .ics file content with a configurable alarm before the appointment
  */
 export function buildICSContent(
   appointment: Appointment,
   shopName: string,
-  shopAddress: string
+  shopAddress: string,
+  minutesBefore = 120
 ): string {
   const startDate = getAppointmentDateTime(appointment.date, appointment.timeSlot);
   const durationMin = appointment.serviceDuration || 30;
@@ -95,6 +215,7 @@ export function buildICSContent(
   const branchLabel = appointment.branch === 'barber' ? 'Barber' : 'Beauty';
   const title = `Almare ${branchLabel} - ${appointment.serviceName}`;
   const description = `Marcação Almare ${branchLabel}\\nCliente: ${appointment.clientName}\\nProfissional: ${appointment.staffName}\\nServiço: ${appointment.serviceName}\\nValor: ${appointment.servicePrice} €\\nData: ${formatDatePT(appointment.date)} às ${appointment.timeSlot}`;
+  const leadLabel = formatLeadTimeLabel(minutesBefore);
 
   return [
     'BEGIN:VCALENDAR',
@@ -112,9 +233,9 @@ export function buildICSContent(
     `LOCATION:${shopAddress}`,
     'STATUS:CONFIRMED',
     'BEGIN:VALARM',
-    'TRIGGER:-PT2H',
+    `TRIGGER:-PT${minutesBefore}M`,
     'ACTION:DISPLAY',
-    `DESCRIPTION:Lembrete: A sua marcação na Almare é daqui a 2 horas (${appointment.timeSlot})!`,
+    `DESCRIPTION:Lembrete: A sua marcação na Almare é daqui a ${leadLabel} (${appointment.timeSlot})!`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',
@@ -127,10 +248,11 @@ export function buildICSContent(
 export function addToDeviceCalendar(
   appointment: Appointment,
   shopName: string,
-  shopAddress: string
+  shopAddress: string,
+  minutesBefore = 120
 ): boolean {
   try {
-    const icsData = buildICSContent(appointment, shopName, shopAddress);
+    const icsData = buildICSContent(appointment, shopName, shopAddress, minutesBefore);
 
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const blob = new Blob([icsData], { type: 'text/calendar;charset=utf-8' });
@@ -147,7 +269,7 @@ export function addToDeviceCalendar(
       const uri = `data:text/calendar;charset=utf-8,${encodeURIComponent(icsData)}`;
       Linking.openURL(uri).catch(() => {
         // Fallback to Google Calendar if data: fails
-        openGoogleCalendar(appointment, shopName, shopAddress);
+        openGoogleCalendar(appointment, shopName, shopAddress, minutesBefore);
       });
       return true;
     }
@@ -158,12 +280,13 @@ export function addToDeviceCalendar(
 }
 
 /**
- * Opens Google Calendar event creation with 2h-prior alert note
+ * Opens Google Calendar event creation with configurable alert note
  */
 export function openGoogleCalendar(
   appointment: Appointment,
   shopName: string,
-  shopAddress: string
+  shopAddress: string,
+  minutesBefore = 120
 ): void {
   const startDate = getAppointmentDateTime(appointment.date, appointment.timeSlot);
   const durationMin = appointment.serviceDuration || 30;
@@ -174,8 +297,9 @@ export function openGoogleCalendar(
 
   const branchLabel = appointment.branch === 'barber' ? 'Barber' : 'Beauty';
   const title = encodeURIComponent(`Almare ${branchLabel} - ${appointment.serviceName}`);
+  const leadLabel = formatLeadTimeLabel(minutesBefore);
   const details = encodeURIComponent(
-    `Marcação confirmada no ${shopName} para ${appointment.clientName} com ${appointment.staffName}.\nServiço: ${appointment.serviceName}\nValor: ${appointment.servicePrice} €\n⏰ Lembrete: 2 horas antes!`
+    `Marcação confirmada no ${shopName} para ${appointment.clientName} com ${appointment.staffName}.\nServiço: ${appointment.serviceName}\nValor: ${appointment.servicePrice} €\n⏰ Lembrete: ${leadLabel} antes!`
   );
   const location = encodeURIComponent(shopAddress);
 
@@ -184,9 +308,42 @@ export function openGoogleCalendar(
 }
 
 /**
+ * Ensures the Android notification channel exists (required on Android 8+)
+ */
+async function ensureAndroidNotificationChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    await Notifications.setNotificationChannelAsync(REMINDER_ANDROID_CHANNEL_ID, {
+      name: 'Lembretes de Marcação',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#D4AF37',
+      sound: 'default',
+    });
+  } catch (err) {
+    console.warn('Could not configure Android notification channel:', err);
+  }
+}
+
+/**
  * Requests device/browser notification permission
  */
 export async function requestNotificationPermission(): Promise<boolean> {
+  if (Platform.OS !== 'web') {
+    try {
+      await ensureAndroidNotificationChannel();
+      const existing = await Notifications.getPermissionsAsync();
+      if (existing.status === 'granted') {
+        return true;
+      }
+      const requested = await Notifications.requestPermissionsAsync();
+      return requested.status === 'granted';
+    } catch (err) {
+      console.warn('Error requesting native notification permission:', err);
+      return false;
+    }
+  }
+
   if (typeof window !== 'undefined' && 'Notification' in window) {
     if (Notification.permission === 'granted') {
       return true;
@@ -200,28 +357,91 @@ export async function requestNotificationPermission(): Promise<boolean> {
 }
 
 /**
- * Schedules a local/browser reminder notification for 2 hours before the appointment
+ * Removes any scheduled local/native reminder for a given appointment
  */
-export async function scheduleTwoHourReminder(
-  appointment: Appointment,
-  shopName: string
-): Promise<{ success: boolean; notifyAt: Date; message: string }> {
-  const notifyAt = getTwoHoursBeforeDateTime(appointment.date, appointment.timeSlot);
-  const now = new Date();
-  const branchLabel = appointment.branch === 'barber' ? 'Barber' : 'Beauty';
+export async function cancelScheduledReminder(appointmentId: string): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(REMINDERS_STORAGE_KEY);
+    if (!raw) return;
+    const reminders: ScheduledReminder[] = JSON.parse(raw);
 
-  // Request browser permission if available
-  let permissionGranted = false;
-  if (typeof window !== 'undefined' && 'Notification' in window) {
-    permissionGranted = await requestNotificationPermission();
+    if (Platform.OS !== 'web') {
+      for (const rem of reminders) {
+        if (rem.appointmentId === appointmentId && rem.nativeNotificationId) {
+          try {
+            await Notifications.cancelScheduledNotificationAsync(rem.nativeNotificationId);
+          } catch {
+            // ignore if already cancelled/fired
+          }
+        }
+      }
+    }
+
+    const filtered = reminders.filter(r => r.appointmentId !== appointmentId);
+    await AsyncStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(filtered));
+  } catch (err) {
+    console.error('Error cancelling reminder:', err);
   }
+}
 
-  // Load existing scheduled reminders
+/**
+ * Schedules a native/browser reminder notification for a configurable lead time before the appointment
+ */
+export async function scheduleReminder(
+  appointment: Appointment,
+  shopName: string,
+  minutesBefore = 120
+): Promise<{ success: boolean; notifyAt: Date; message: string }> {
+  const notifyAt = getReminderDateTime(appointment.date, appointment.timeSlot, minutesBefore);
+  const now = new Date();
+  const delayMs = notifyAt.getTime() - now.getTime();
+  const branchLabel = appointment.branch === 'barber' ? 'Barber' : 'Beauty';
+  const leadLabel = formatLeadTimeLabel(minutesBefore);
+
+  // Cancel any previous native/stored reminder for this appointment first
+  await cancelScheduledReminder(appointment.id);
+
   const raw = await AsyncStorage.getItem(REMINDERS_STORAGE_KEY);
   let reminders: ScheduledReminder[] = raw ? JSON.parse(raw) : [];
-
-  // Remove existing reminder for this appointment if any
   reminders = reminders.filter(r => r.appointmentId !== appointment.id);
+
+  // Never schedule a reminder whose trigger time is already in the past
+  if (delayMs <= 0) {
+    await AsyncStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(reminders));
+    const remaining = formatTimeUntilAppointment(appointment.date, appointment.timeSlot, now);
+    return {
+      success: false,
+      notifyAt,
+      message: `A sua marcação é ${remaining} — escolha um intervalo menor.`,
+    };
+  }
+
+  const permissionGranted = await requestNotificationPermission();
+  let nativeNotificationId: string | undefined;
+
+  if (Platform.OS !== 'web' && permissionGranted) {
+    try {
+      await ensureAndroidNotificationChannel();
+      nativeNotificationId = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: `⏰ Lembrete Almare ${branchLabel}`,
+          body: buildReminderNotificationBody(appointment, notifyAt),
+          sound: true,
+          data: {
+            appointmentId: appointment.id,
+            branch: appointment.branch,
+          },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: notifyAt,
+          channelId: REMINDER_ANDROID_CHANNEL_ID,
+        },
+      });
+    } catch (err) {
+      console.warn('Failed to schedule native notification:', err);
+    }
+  }
 
   const newReminder: ScheduledReminder = {
     id: `rem-${Date.now()}`,
@@ -234,22 +454,25 @@ export async function scheduleTwoHourReminder(
     date: appointment.date,
     timeSlot: appointment.timeSlot,
     notifyAt: notifyAt.toISOString(),
+    minutesBefore,
+    nativeNotificationId,
     notified: false,
   };
 
   reminders.push(newReminder);
   await AsyncStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(reminders));
 
-  const delayMs = notifyAt.getTime() - now.getTime();
   const timeStr = formatTimeHHMM(notifyAt);
-  const dateStr = formatDatePT(appointment.date);
+  const dateStr = formatDatePT(
+    `${notifyAt.getFullYear()}-${String(notifyAt.getMonth() + 1).padStart(2, '0')}-${String(notifyAt.getDate()).padStart(2, '0')}`
+  );
 
-  // If in web browser, schedule timeout if within reasonable range (e.g. today or next hours)
-  if (permissionGranted && delayMs > 0 && delayMs < 24 * 60 * 60 * 1000) {
+  // If in web browser, schedule timeout if within reasonable range (e.g. next 24h)
+  if (Platform.OS === 'web' && permissionGranted && delayMs > 0 && delayMs < 24 * 60 * 60 * 1000) {
     setTimeout(() => {
       try {
         new Notification(`Almare ${branchLabel} - Lembrete`, {
-          body: `Olá ${appointment.clientName}! A sua marcação para ${appointment.serviceName} com ${appointment.staffName} é hoje às ${appointment.timeSlot} (daqui a 2 horas). Esperamos por si!`,
+          body: buildReminderNotificationBody(appointment, new Date()),
           icon: '/assets/logo.jpg',
         });
       } catch (e) {
@@ -258,22 +481,35 @@ export async function scheduleTwoHourReminder(
     }, delayMs);
   }
 
-  let message = `Lembrete agendado para ${dateStr} às ${timeStr} (2 horas antes da marcação).`;
-  if (delayMs <= 0) {
-    message = `A marcação é em menos de 2 horas (${appointment.timeSlot}). Enviaremos o alerta imediatamente.`;
-    if (permissionGranted && typeof window !== 'undefined' && 'Notification' in window) {
-      try {
-        new Notification(`Almare ${branchLabel} - Lembrete de Marcação`, {
-          body: `Olá ${appointment.clientName}! Tem marcação para ${appointment.serviceName} hoje às ${appointment.timeSlot}!`,
-          icon: '/assets/logo.jpg',
-        });
-      } catch (e) {
-        // ignore
-      }
-    }
+  if (Platform.OS !== 'web' && !permissionGranted) {
+    return {
+      success: false,
+      notifyAt,
+      message: `Permissão de notificações desativada no telemóvel. Ative nas definições para receber o aviso às ${timeStr}.`,
+    };
   }
 
+  const message = `Lembrete agendado para ${dateStr} às ${timeStr} (${leadLabel} antes).`;
   return { success: true, notifyAt, message };
+}
+
+/**
+ * Backward-compatible wrapper: schedules using the smartest valid lead time (default 2h if still in the future)
+ */
+export async function scheduleTwoHourReminder(
+  appointment: Appointment,
+  shopName: string
+): Promise<{ success: boolean; notifyAt: Date; message: string }> {
+  const bestMinutes = getDefaultReminderMinutes(appointment.date, appointment.timeSlot);
+  if (bestMinutes === null) {
+    const appDate = getAppointmentDateTime(appointment.date, appointment.timeSlot);
+    return {
+      success: false,
+      notifyAt: appDate,
+      message: `A sua marcação é ${formatTimeUntilAppointment(appointment.date, appointment.timeSlot)}.`,
+    };
+  }
+  return scheduleReminder(appointment, shopName, bestMinutes);
 }
 
 /**
@@ -287,16 +523,17 @@ export async function checkAndTriggerDueReminders(
     if (!raw) return [];
 
     const reminders: ScheduledReminder[] = JSON.parse(raw);
-    const now = new Date().getTime();
+    const nowDate = new Date();
+    const now = nowDate.getTime();
     let updated = false;
     const triggeredList: ScheduledReminder[] = [];
 
     for (const rem of reminders) {
       if (!rem.notified) {
         const notifyTime = new Date(rem.notifyAt).getTime();
-        // If notify time has passed and appointment is not far in the past (within 4 hours)
         const appTime = getAppointmentDateTime(rem.date, rem.timeSlot).getTime();
-        if (now >= notifyTime && now <= appTime + 60 * 60 * 1000) {
+        // Trigger only if notifyTime has arrived AND appointment hasn't already started
+        if (now >= notifyTime && now <= appTime) {
           rem.notified = true;
           updated = true;
           triggeredList.push(rem);
@@ -309,7 +546,7 @@ export async function checkAndTriggerDueReminders(
           ) {
             try {
               new Notification(`Almare ${branchLabel} - Lembrete de Marcação`, {
-                body: `Olá ${rem.clientName}! A sua marcação para ${rem.serviceName} com ${rem.staffName} é hoje às ${rem.timeSlot} (daqui a 2 horas).`,
+                body: buildReminderNotificationBody(rem, nowDate),
                 icon: '/assets/logo.jpg',
               });
             } catch (e) {
@@ -320,8 +557,8 @@ export async function checkAndTriggerDueReminders(
           if (onReminderTriggered) {
             onReminderTriggered(rem);
           }
-        } else if (now > appTime + 24 * 60 * 60 * 1000) {
-          // Expired more than 1 day ago
+        } else if (now > appTime) {
+          // Appointment already started or passed — mark notified so it never fires late
           rem.notified = true;
           updated = true;
         }
@@ -380,7 +617,7 @@ export function getGestorExperiencePaymentWhatsAppUrl(
 ): string {
   const cleanName = appointment.clientName.replace(' (Acompanhante • Exp. a 2)', '');
   const restName = appointment.experienceSelection?.restaurantName || 'restaurante parceiro';
-  const menuName = appointment.experienceSelection?.menuName || 'voucher selecionado';
+  const menuName = appointment.experienceSelection?.menuName || 'Menu Selecionado';
   const datePT = formatDatePT(appointment.date);
   const priceVal = appointment.servicePrice > 0 ? `${appointment.servicePrice.toFixed(2)} €` : '190.00 €';
 
@@ -406,7 +643,7 @@ export function getGestorExperiencePaymentWhatsAppUrl(
       : `\n\nValor da Experiência: ${priceVal} (por NIB/IBAN ou Entidade e Referência).`;
 
   const text = encodeURIComponent(
-    `Olá ${cleanName}! ✨ Estamos a ultimar todos os preparativos para a vossa Grand Romance Experience no dia ${datePT} às ${appointment.timeSlot} na Almare e a confirmar a vossa mesa privada no restaurante ${restName} (${menuName}).\n\nA reserva requer um pré-pagamento mínimo de 50% no agendamento (cancelamento com reembolso até 25h antes; após esse prazo não será reembolsado).${paymentBlock}\n\nAssim que efetuar o pagamento, pode indicar na app ou enviar-nos o comprovativo por aqui. Muito obrigado e até breve!`
+    `Olá ${cleanName}! ✨ Estamos a ultimar todos os preparativos para a vossa Grand Romance Experience no dia ${datePT} às ${appointment.timeSlot} na Almare e a confirmar a vossa mesa privada no restaurante ${restName} (${menuName}).\n\nA reserva requer um pré-pagamento mínimo de 50% no agendamento (cancelamento com reembolso até 24h antes; após esse prazo não será reembolsado).${paymentBlock}\n\nAssim que efetuar o pagamento, pode indicar na app ou enviar-nos o comprovativo por aqui. Muito obrigado e até breve!`
   );
 
   const fullPhone = formatWhatsAppPhone(appointment.clientPhone);

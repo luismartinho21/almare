@@ -61,28 +61,29 @@ export const AdminConfigView: React.FC = () => {
   const [cloudMsg, setCloudMsg] = useState('');
   const [cloudLoading, setCloudLoading] = useState(false);
   const [rulesCopied, setRulesCopied] = useState(false);
-  const [stripeEnabledDraft, setStripeEnabledDraft] = useState<boolean>(Boolean(config.stripeEnabled));
-  const [stripeApiUrlDraft, setStripeApiUrlDraft] = useState<string>(config.paymentApiBaseUrl || '');
   const [stripeSaving, setStripeSaving] = useState(false);
+  const [mbWayEnabledDraft, setMbWayEnabledDraft] = useState<boolean>(Boolean(config.ifthenpayEnabled));
+  const [mbWayApiUrlDraft, setMbWayApiUrlDraft] = useState<string>(config.ifthenpayApiBaseUrl || '');
 
   const handleOpenSystemModal = () => {
-    setStripeEnabledDraft(Boolean(config.stripeEnabled));
-    setStripeApiUrlDraft(config.paymentApiBaseUrl || '');
+    setMbWayEnabledDraft(Boolean(config.ifthenpayEnabled));
+    setMbWayApiUrlDraft(config.ifthenpayApiBaseUrl || '');
     setSystemModalVisible(true);
   };
 
-  const handleSaveStripeSettings = async () => {
+  const handleSavePaymentSettings = async () => {
     setStripeSaving(true);
     try {
       await updateConfig({
         ...config,
-        stripeEnabled: stripeEnabledDraft,
-        paymentApiBaseUrl: stripeApiUrlDraft.trim().replace(/\/+$/, ''),
+        stripeEnabled: false,
+        ifthenpayEnabled: mbWayEnabledDraft,
+        ifthenpayApiBaseUrl: mbWayApiUrlDraft.trim().replace(/\/+$/, ''),
       });
       showAdminNotice(
-        stripeEnabledDraft
-          ? 'Pagamentos Stripe guardados e ATIVADOS para todos os clientes!'
-          : 'Configuração Stripe guardada (modo inativo / fallback).'
+        mbWayEnabledDraft
+          ? 'Pagamentos MB WAY (Ifthenpay) guardados e ATIVADOS para todos os clientes!'
+          : 'Configuração MB WAY (Ifthenpay) guardada (modo desativado).'
       );
     } finally {
       setStripeSaving(false);
@@ -641,11 +642,9 @@ export const AdminConfigView: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setSystemModalVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setSystemModalVisible(false)}>
-          <Pressable
-            style={[styles.modalContent, { maxHeight: '88%' }]}
-            onPress={e => e.stopPropagation()}
-          >
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSystemModalVisible(false)} />
+          <View style={[styles.modalContent, { maxHeight: '88%' }]}>
             <View style={styles.systemModalHeader}>
               <Text style={styles.modalTitle}>Sistema &amp; Nuvem Firebase</Text>
               <TouchableOpacity
@@ -656,7 +655,7 @@ export const AdminConfigView: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
               {/* Status Banner */}
               <View
                 style={[
@@ -702,57 +701,38 @@ export const AdminConfigView: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* Stripe Checkout Payments Config (sem chaves secretas na app) */}
+              {/* MB WAY (Ifthenpay) Payments Config */}
               <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>Pagamentos Online (Stripe Checkout)</Text>
+                <Text style={styles.sectionTitle}>Pagamentos Online — MB WAY (Ifthenpay)</Text>
                 <Text style={styles.sectionCardDesc}>
-                  Ative o pré-pagamento mínimo de 50% (Cartão, Apple Pay, Google Pay e Multibanco).
-                  As chaves secretas Stripe vivem exclusivamente no servidor (functions/.env).
+                  Ative o pré-pagamento mínimo de 50% por MB WAY via Ifthenpay. As chaves secretas vivem exclusivamente no servidor (functions/.env).
                 </Text>
 
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 10 }}>
+                <View style={{ flexDirection: 'row', gap: 8, marginVertical: 10 }}>
                   <TouchableOpacity
-                    style={[
-                      styles.branchTab,
-                      stripeEnabledDraft && { backgroundColor: '#10B981', borderColor: '#10B981' },
-                    ]}
-                    onPress={() => setStripeEnabledDraft(true)}
+                    style={[styles.branchTab, mbWayEnabledDraft && { backgroundColor: '#10B981', borderColor: '#10B981' }]}
+                    onPress={() => setMbWayEnabledDraft(true)}
                   >
-                    <Text
-                      style={[
-                        styles.branchTabText,
-                        stripeEnabledDraft && { color: '#0D0D11', fontWeight: '900' },
-                      ]}
-                    >
+                    <Text style={[styles.branchTabText, mbWayEnabledDraft && { color: '#0D0D11', fontWeight: '900' }]}>
                       ✅ Ativo
                     </Text>
                   </TouchableOpacity>
-
                   <TouchableOpacity
-                    style={[
-                      styles.branchTab,
-                      !stripeEnabledDraft && { backgroundColor: '#3F3F46', borderColor: '#71717A' },
-                    ]}
-                    onPress={() => setStripeEnabledDraft(false)}
+                    style={[styles.branchTab, !mbWayEnabledDraft && { backgroundColor: '#3F3F46', borderColor: '#71717A' }]}
+                    onPress={() => setMbWayEnabledDraft(false)}
                   >
-                    <Text
-                      style={[
-                        styles.branchTabText,
-                        !stripeEnabledDraft && { color: '#FFFFFF', fontWeight: '900' },
-                      ]}
-                    >
-                      ⏸ Desativado (Fallback)
+                    <Text style={[styles.branchTabText, !mbWayEnabledDraft && { color: '#FFFFFF', fontWeight: '900' }]}>
+                      ⏸ Desativado
                     </Text>
                   </TouchableOpacity>
                 </View>
-
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>URL do Servidor Stripe (paymentApiBaseUrl)</Text>
+                  <Text style={styles.label}>URL do Servidor MB WAY (ifthenpayApiBaseUrl)</Text>
                   <TextInput
                     style={styles.input}
-                    value={stripeApiUrlDraft}
-                    onChangeText={setStripeApiUrlDraft}
-                    placeholder="https://europe-west1-almare-553e8.cloudfunctions.net/stripeApi"
+                    value={mbWayApiUrlDraft}
+                    onChangeText={setMbWayApiUrlDraft}
+                    placeholder="https://europe-west1-almare-553e8.cloudfunctions.net/ifthenpayApi"
                     placeholderTextColor="#71717A"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -760,12 +740,12 @@ export const AdminConfigView: React.FC = () => {
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.saveBtn, { backgroundColor: '#635BFF' }]}
-                  onPress={handleSaveStripeSettings}
+                  style={[styles.saveBtn, { backgroundColor: '#10B981' }]}
+                  onPress={handleSavePaymentSettings}
                   disabled={stripeSaving}
                 >
-                  <Text style={[styles.saveBtnText, { color: '#FFF' }]}>
-                    {stripeSaving ? 'A guardar...' : '💳 Guardar Configuração Stripe'}
+                  <Text style={[styles.saveBtnText, { color: '#0D0D11' }]}>
+                    {stripeSaving ? 'A guardar...' : '📱 Guardar Configuração MB WAY (Ifthenpay)'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -930,8 +910,8 @@ export const AdminConfigView: React.FC = () => {
                 </TouchableOpacity>
               </View>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </View>
   );

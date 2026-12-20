@@ -1,21 +1,23 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Animated, Easing, Platform, Alert } from 'react-native';
+﻿import React, { useState, useMemo, useEffect } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Animated, Easing, Platform, Alert, Linking } from 'react-native';
 import { Service, StaffMember, Appointment, BookingExperienceSelection, ServiceZoneOption } from '../types';
 import { useApp } from '../context/AppContext';
 import { Theme } from '../constants/theme';
 import { ServiceCard } from '../components/ServiceCard';
 import { StaffCard } from '../components/StaffCard';
 import { TimeSlotPicker } from '../components/TimeSlotPicker';
-import { BookingModal } from '../components/BookingModal';
+import { BookingModal, IfthenpayMethod } from '../components/BookingModal';
 import { BookingSuccessModal } from '../components/BookingSuccessModal';
 import { ExperienceSelectorModal } from '../components/ExperienceSelectorModal';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
+import { SalonInfoModal } from '../components/SalonInfoModal';
+import { ClientRescheduleModal } from '../components/ClientRescheduleModal';
 import {
-  isStripeCheckoutConfigured,
-  createStripeCheckoutSession,
-  openStripeCheckoutUrl,
-  PENDING_STRIPE_APPOINTMENT_KEY,
-} from '../services/stripeService';
+  isIfthenpayConfigured,
+  requestMbWayPayment,
+  requestIfthenpayCardPayment,
+  openIfthenpayCardUrl,
+} from '../services/ifthenpayService';
 import {
   getFreeStaffForInterval,
   getOccupiedSlots,
@@ -47,8 +49,9 @@ interface BookingFlowViewProps {
 type BookingStep = 1 | 2;
 
 export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }) => {
-  const { activeBranch, services, staff, appointments, config, createAppointment, updateAppointmentStripeFields } = useApp();
-  const stripeReady = isStripeCheckoutConfigured(config);
+  const { activeBranch, services, staff, appointments, config, createAppointment } = useApp();
+  const ifthenpayReady = isIfthenpayConfigured(config);
+  const onlinePaymentReady = ifthenpayReady;
 
   const isBarber = activeBranch === 'barber';
   const accentColor = isBarber ? Theme.colors.barber.accent : Theme.colors.beauty.accent;
@@ -109,10 +112,17 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     return signatureCat ? [signatureCat, ...others, 'TODOS'] : [...others, 'TODOS'];
   }, [regularServices]);
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('Signature');
+  const defaultBranchCategory = useMemo(() => {
+    if (activeBranch === 'barber') {
+      return categories.find(c => /^cortes$/i.test(c)) || categories.find(c => /corte/i.test(c)) || categories[0] || 'TODOS';
+    }
+    return categories.find(c => /^manicure$/i.test(c)) || categories.find(c => /manicure/i.test(c)) || categories[0] || 'TODOS';
+  }, [activeBranch, categories]);
+
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
   const effectiveCategory = categories.includes(selectedCategory)
     ? selectedCategory
-    : categories[0] || 'TODOS';
+    : defaultBranchCategory;
   const [selectedServices, setSelectedServices] = useState<Service[]>([]);
 
   // Staff selection state:
@@ -320,8 +330,10 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
   const [bookingModalVisible, setBookingModalVisible] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState<Appointment | null>(null);
   const [privacyModalVisible, setPrivacyModalVisible] = useState(false);
+  const [infoModalVisible, setInfoModalVisible] = useState(false);
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
 
-  const [sortMode, setSortMode] = useState<'default' | 'popular' | 'priceAsc' | 'priceDesc'>('default');
+  const [sortMode, setSortMode] = useState<'default' | 'popular' | 'priceAsc' | 'priceDesc'>('priceAsc');
 
   // Popularidade = n.o de marcacoes (nao canceladas) em que o servico aparece
   const popularityById = useMemo(() => {
@@ -484,7 +496,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     );
     if (unchosenExp) {
       const rCount = unchosenExp.experienceConfig?.restaurants?.length || 1;
-      showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o valor do voucher.`);
+      showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o menu.`);
       setActiveExpModalService(unchosenExp);
       return;
     }
@@ -525,7 +537,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     clientName: string,
     clientPhone: string,
     notes?: string,
-    depositPercent: 50 | 100 = 50
+    depositPercent: 50 | 100 = 50,
+    paymentMethod: IfthenpayMethod = 'mbway'
   ) => {
     const effectiveStaff = getEffectiveStaff();
     if (selectedServices.length === 0 || !effectiveStaff) return;
@@ -544,6 +557,13 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     const expService = selectedServices.find(s => s.experienceConfig?.enabled);
     const expSelection = expService ? experienceSelections[expService.id] : undefined;
 
+    const isSignature =
+      Boolean(expSelection) ||
+      selectedServices.some(
+        s => (s.category || '').toLowerCase().includes('signature') || Boolean(s.experienceConfig?.enabled)
+      );
+    const enforcedDepositPercent: 50 | 100 = isSignature ? 100 : 50;
+
     const zonesText = Object.entries(zoneSelections)
       .filter(([, zs]) => zs.length > 0)
       .map(([servId, zs]) => {
@@ -555,6 +575,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
     const noteParts = [notes?.trim(), zonesText, isNoPreference ? '(Sem preferência de profissional)' : ''].filter(Boolean);
     const bookingNotes = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
 
+    const ifthenpayActive = isIfthenpayConfigured(config) && totalPrice > 0;
+
     const created = await createAppointment(
       activeBranch,
       clientName,
@@ -565,53 +587,37 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       selectedTimeSlot,
       bookingNotes,
       expSelection,
-      stripeReady && totalPrice > 0
-        ? { depositPercent, paymentStatus: 'pending' }
-        : { depositPercent }
+      ifthenpayActive
+        ? { depositPercent: enforcedDepositPercent, paymentStatus: 'pending' }
+        : { depositPercent: enforcedDepositPercent }
     );
 
-    setBookingModalVisible(false);
-
-    // Se a Stripe estiver ativa e o valor for > 0, inicia o Stripe Checkout
-    if (stripeReady && created.servicePrice > 0 && config.paymentApiBaseUrl) {
+    // Dispara automaticamente o pedido de pagamento Ifthenpay escolhido (MB WAY ou Cartão)
+    if (ifthenpayActive && config.ifthenpayApiBaseUrl) {
       try {
-        const session = await createStripeCheckoutSession(config.paymentApiBaseUrl, {
-          appointmentId: created.id,
-          depositPercent,
-        });
-
-        await updateAppointmentStripeFields(created.id, {
-          stripeSessionId: session.sessionId,
-          depositPercent,
-          paymentStatus: 'pending',
-        });
-
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          try {
-            window.sessionStorage?.setItem(PENDING_STRIPE_APPOINTMENT_KEY, created.id);
-          } catch {
-            // ignore storage errors
-          }
-          await openStripeCheckoutUrl(session.checkoutUrl);
-          return;
+        if (paymentMethod === 'ccard') {
+          const cardRes = await requestIfthenpayCardPayment(config.ifthenpayApiBaseUrl, {
+            appointmentId: created.id,
+            depositPercent: enforcedDepositPercent,
+          });
+          await openIfthenpayCardUrl(cardRes.paymentUrl);
+        } else {
+          await requestMbWayPayment(config.ifthenpayApiBaseUrl, {
+            appointmentId: created.id,
+            depositPercent: enforcedDepositPercent,
+          });
         }
-
-        // Mobile (iOS/Android): abre o modal de sucesso em background (com sync Firestore em tempo real) e abre o Checkout
-        setTimeout(() => setConfirmedBooking({ ...created, stripeSessionId: session.sessionId }), 200);
-        await openStripeCheckoutUrl(session.checkoutUrl);
-        return;
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Erro ao abrir pagamento Stripe.';
-        showNotice(
-          `A marcação foi registada como pendente de pagamento, mas não foi possível abrir o Stripe Checkout agora (${msg}). Pode retomar o pagamento no ecrã seguinte.`
-        );
+      } catch (err) {
+        console.warn('[BookingFlowView] Erro ao iniciar pagamento automático Ifthenpay:', err);
       }
     }
+
+    setBookingModalVisible(false);
 
     if (Platform.OS === 'web') {
       setConfirmedBooking(created);
     } else {
-      // Aguarda transição de saída do modal anterior no iOS/Android antes de abrir o pop-up de parabéns
+      // Aguarda transição de saída do modal anterior no iOS/Android antes de abrir o ecrã de estado/pagamento
       setTimeout(() => setConfirmedBooking(created), 250);
     }
   };
@@ -851,7 +857,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                 );
                 if (unchosenExp) {
                   const rCount = unchosenExp.experienceConfig?.restaurants?.length || 1;
-                  showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o valor do voucher antes de continuar.`);
+                  showNotice(`Para a experiência "${unchosenExp.name}", é obrigatório escolher 1 de ${rCount} restaurante(s) parceiro(s) e o menu antes de continuar.`);
                   setActiveExpModalService(unchosenExp);
                   return;
                 }
@@ -1118,14 +1124,14 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
                 backgroundColor: isBarber ? '#15151C' : '#F3EFE6',
               },
             ]}
-            onPress={() => setPrivacyModalVisible(true)}
+            onPress={() => setInfoModalVisible(true)}
             activeOpacity={0.8}
           >
             <Text style={[styles.legalFooterBtnText, { color: accentColor }]}>
-              🔒 Política de Privacidade Pública & Condições de Cancelamento
+              📍 Informações
             </Text>
             <Text style={[styles.legalFooterSubText, { color: isBarber ? '#9CA3AF' : '#6B7280' }]}>
-              Mín. 50% no agendamento • Cancelamento até 25h antes (após prazo sem reembolso) • RGPD
+              Morada, Horário &amp; Legal
             </Text>
           </TouchableOpacity>
         </View>
@@ -1146,7 +1152,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
             ? experienceSelections[selectedServices.find(s => s.experienceConfig?.enabled)!.id]
             : undefined
         }
-        stripeEnabled={stripeReady}
+        stripeEnabled={onlinePaymentReady}
         onConfirmBooking={handleConfirmBooking}
       />
 
@@ -1187,6 +1193,19 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       <PrivacyPolicyModal
         visible={privacyModalVisible}
         onClose={() => setPrivacyModalVisible(false)}
+      />
+
+      <SalonInfoModal
+        visible={infoModalVisible}
+        branch={activeBranch}
+        config={config}
+        onClose={() => setInfoModalVisible(false)}
+      />
+
+      <ClientRescheduleModal
+        visible={cancelModalVisible}
+        mode="cancel"
+        onClose={() => setCancelModalVisible(false)}
       />
     </Animated.View>
   );

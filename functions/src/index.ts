@@ -2,9 +2,23 @@ import { onRequest } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import Stripe from 'stripe';
+import {
+  getAllowedOrigins,
+  verifyAuthToken,
+  verifyPinAgainstFirestore,
+  checkPinRateLimit,
+  recordPinFailure,
+  clearPinFailures,
+  computeServerAppointmentPrice,
+} from './security';
+import {
+  createClientLookupHandler,
+  createClientRescheduleHandler,
+} from './reschedule';
 
 if (getApps().length === 0) {
   initializeApp();
@@ -14,7 +28,7 @@ const db = getFirestore();
 
 const REGION = 'europe-west1';
 const DEFAULT_APP_BASE_URL = 'https://almarebarberbeauty.online';
-const DEFAULT_REFUND_WINDOW_HOURS = 25;
+const DEFAULT_REFUND_WINDOW_HOURS = 24;
 
 type RequestWithRawBody = Request & { rawBody?: Buffer };
 
@@ -105,7 +119,21 @@ const sanitizeRedirectUrl = (candidate: unknown, fallback: string): string => {
   if (typeof candidate !== 'string' || !candidate.trim()) return fallback;
   try {
     const parsed = new URL(candidate.trim());
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+    const allowedOrigins = new Set<string>([
+      ...getAllowedOrigins(),
+      new URL(DEFAULT_APP_BASE_URL).origin,
+    ]);
+    if (process.env.APP_BASE_URL) {
+      try {
+        allowedOrigins.add(new URL(process.env.APP_BASE_URL).origin);
+      } catch {
+        // ignore invalid env
+      }
+    }
+    const isLocalDev =
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (allowedOrigins.has(parsed.origin) || isLocalDev) {
       return parsed.toString();
     }
     return fallback;
@@ -146,13 +174,13 @@ const handleCreateCheckoutSession = async (req: Request, res: Response): Promise
       return;
     }
 
-    const totalPrice = Number(appointment.servicePrice || 0);
+    // Cálculo seguro no servidor a partir do catálogo oficial `services` (nunca confia no preço enviado pelo cliente)
+    const totalPrice = await computeServerAppointmentPrice(db, appointment);
     if (!Number.isFinite(totalPrice) || totalPrice <= 0) {
-      res.status(400).json({ error: 'Valor da marcação inválido para pagamento online.' });
+      res.status(400).json({ error: 'Valor da marcação inválido ou serviço não encontrado no catálogo.' });
       return;
     }
 
-    // Cálculo seguro no servidor (nunca confia em valores enviados pelo cliente)
     const amountToPayCents = Math.round(totalPrice * (depositPercent / 100) * 100);
     if (amountToPayCents < 50) {
       res.status(400).json({ error: 'Valor mínimo para pagamento Stripe é 0,50 €.' });
@@ -179,7 +207,7 @@ const handleCreateCheckoutSession = async (req: Request, res: Response): Promise
       depositPercent === 50
         ? `Restante no salão: ${remainingAtSalon.toFixed(2)} €`
         : 'Total liquidado online',
-      'Cancelamento c/ reembolso até 25h antes.',
+      'Cancelamento c/ reembolso até 24h antes.',
     ];
 
     const stripe = getStripeClient();
@@ -421,6 +449,13 @@ const handleStripeWebhook = async (req: RequestWithRawBody, res: Response): Prom
 // =============================================================================
 const handleRefundDeposit = async (req: Request, res: Response): Promise<void> => {
   try {
+    // Autenticação obrigatória de Gestor ou Administrador (Firebase ID Token)
+    const authResult = await verifyAuthToken(req, ['admin', 'gestor_barber', 'gestor_beauty']);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ refunded: false, error: authResult.error });
+      return;
+    }
+
     const { appointmentId, overrideWindow, reason } = req.body || {};
 
     if (!appointmentId || typeof appointmentId !== 'string') {
@@ -527,6 +562,55 @@ const handleRefundDeposit = async (req: Request, res: Response): Promise<void> =
 };
 
 // =============================================================================
+// 4. POST /verify-pin — Validação segura de PIN no servidor + Firebase Custom Token
+// =============================================================================
+const handleVerifyPin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rateCheck = checkPinRateLimit(req);
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        error: `Demasiadas tentativas incorretas. Tente novamente dentro de ${Math.ceil((rateCheck.retryAfterSec || 60) / 60)} minutos.`,
+      });
+      return;
+    }
+
+    const { pin } = req.body || {};
+    if (typeof pin !== 'string' || !/^\d{4,8}$/.test(pin.trim())) {
+      recordPinFailure(req);
+      res.status(400).json({ error: 'PIN inválido.' });
+      return;
+    }
+
+    const verified = await verifyPinAgainstFirestore(db, pin.trim());
+    if (!verified) {
+      recordPinFailure(req);
+      res.status(401).json({ error: 'PIN incorreto.' });
+      return;
+    }
+
+    clearPinFailures(req);
+
+    const uid = verified.staffId ? `staff_${verified.staffId}` : `role_${verified.role}`;
+    const customToken = await getAuth().createCustomToken(uid, {
+      role: verified.role,
+      ...(verified.branch ? { branch: verified.branch } : {}),
+      ...(verified.staffId ? { staffId: verified.staffId } : {}),
+    });
+
+    res.status(200).json({
+      customToken,
+      role: verified.role,
+      branch: verified.branch || null,
+      staffId: verified.staffId || null,
+      displayName: verified.displayName || null,
+    });
+  } catch (err: unknown) {
+    logger.error('[verify-pin] Error:', err);
+    res.status(500).json({ error: 'Erro interno ao validar PIN.' });
+  }
+};
+
+// =============================================================================
 // EXPRESS ROUTER UNIFICADO + EXPORTAÇÃO CLOUD FUNCTIONS V2
 // Base URL em produção:
 //   https://europe-west1-almare-553e8.cloudfunctions.net/stripeApi
@@ -534,18 +618,21 @@ const handleRefundDeposit = async (req: Request, res: Response): Promise<void> =
 //   POST /create-checkout-session
 //   POST /stripe-webhook
 //   POST /refund-deposit
+//   POST /verify-pin
 // =============================================================================
 const app = express();
 
-const allowedOriginsRaw = process.env.ALLOWED_ORIGINS || '*';
-const allowedOrigins = allowedOriginsRaw
-  .split(',')
-  .map(o => o.trim())
-  .filter(Boolean);
+const allowedOrigins = getAllowedOrigins();
 
 app.use(
   cors({
-    origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Origem não autorizada pelo CORS.'));
+      }
+    },
     methods: ['GET', 'POST', 'OPTIONS'],
   })
 );
@@ -565,6 +652,9 @@ app.get('/health', (_req, res) => {
 
 app.post('/create-checkout-session', handleCreateCheckoutSession);
 app.post('/refund-deposit', handleRefundDeposit);
+app.post('/verify-pin', handleVerifyPin);
+app.post('/client-lookup-appointment', createClientLookupHandler(db));
+app.post('/client-reschedule-appointment', createClientRescheduleHandler(db));
 
 export const stripeApi = onRequest(
   {
@@ -574,3 +664,6 @@ export const stripeApi = onRequest(
   },
   app
 );
+
+export { analyzeHaircut } from './haircutAnalysis';
+export { ifthenpayApi } from './ifthenpay';

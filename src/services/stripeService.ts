@@ -1,7 +1,8 @@
 import { Linking, Platform } from 'react-native';
 import { Appointment, BusinessConfig } from '../types';
+import { getFirebaseIdToken } from './firebaseService';
 
-export const REFUND_WINDOW_HOURS = 25;
+export const REFUND_WINDOW_HOURS = 24;
 export const PENDING_STRIPE_APPOINTMENT_KEY = '@almare_pending_stripe_appointment_id';
 
 export interface CheckoutSessionResponse {
@@ -47,7 +48,7 @@ export const getHoursUntilAppointment = (
 };
 
 /**
- * Avalia a regra das 25 horas para cancelamento com reembolso total do valor pago.
+ * Avalia a regra das 24 horas para cancelamento com reembolso total do valor pago.
  */
 export const isRefundEligibleBy25hRule = (
   appointment: Pick<Appointment, 'date' | 'timeSlot'>,
@@ -159,10 +160,15 @@ export const requestStripeRefund = async (
   }
 ): Promise<RefundDepositResponse> => {
   const cleanBase = apiBaseUrl.trim().replace(/\/+$/, '');
+  const idToken = await getFirebaseIdToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
 
   const response = await fetch(`${cleanBase}/refund-deposit`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       appointmentId: params.appointmentId,
       overrideWindow: Boolean(params.overrideWindow),

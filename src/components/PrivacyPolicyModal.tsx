@@ -13,6 +13,7 @@ import { useApp } from '../context/AppContext';
 import { formatWhatsAppPhone } from '../utils/reminderHelper';
 
 export const PUBLIC_PRIVACY_POLICY_URL = 'https://almarebarberbeauty.online/privacy.html';
+export const PUBLIC_TERMS_URL = 'https://almarebarberbeauty.online/terms.html';
 
 interface PrivacyPolicyModalProps {
   visible: boolean;
@@ -27,6 +28,10 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
 
   const handleOpenPublicUrl = () => {
     Linking.openURL(PUBLIC_PRIVACY_POLICY_URL);
+  };
+
+  const handleOpenTermsUrl = () => {
+    Linking.openURL(PUBLIC_TERMS_URL);
   };
 
   const handleContactCancelOrPrivacy = () => {
@@ -45,8 +50,9 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={styles.modalCard}>
           {/* Header */}
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
@@ -62,6 +68,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
             style={styles.scrollArea}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
           >
             {/* Condições de Cancelamento */}
             <View style={styles.sectionBox}>
@@ -70,10 +77,10 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
                 • <Text style={styles.bold}>Pré-Pagamento no Agendamento (Mínimo 50%):</Text> Para confirmar a marcação é obrigatório o pagamento de, no mínimo, <Text style={styles.bold}>50% do valor total</Text> no ato do agendamento (podendo o restante valor ser liquidado presencialmente no salão).
               </Text>
               <Text style={styles.paragraph}>
-                • <Text style={styles.bold}>Cancelamento com Reembolso (até 25h antes):</Text> Pode cancelar ou reagendar a sua marcação com direito a reembolso solicitando-o até <Text style={styles.bold}>25 horas antes</Text> do horário agendado através do WhatsApp ou telefone do salão.
+                • <Text style={styles.bold}>Cancelamento com Reembolso (até 24h antes):</Text> Pode cancelar ou reagendar a sua marcação com direito a reembolso solicitando-o até <Text style={styles.bold}>24 horas antes</Text> do horário agendado através do WhatsApp ou telefone do salão.
               </Text>
               <Text style={styles.paragraph}>
-                • <Text style={styles.bold}>Cancelamento Após o Prazo (menos de 25h):</Text> Cancelamentos efetuados com menos de <Text style={styles.bold}>25 horas de antecedência</Text> ou não comparência <Text style={styles.bold}>não serão reembolsados</Text>.
+                • <Text style={styles.bold}>Cancelamento Após o Prazo (menos de 24h):</Text> Cancelamentos efetuados com menos de <Text style={styles.bold}>24 horas de antecedência</Text> ou não comparência <Text style={styles.bold}>não serão reembolsados</Text>.
               </Text>
               <Text style={styles.paragraph}>
                 • <Text style={styles.bold}>Tolerância de Atraso:</Text> Existe uma tolerância máxima de 15 minutos face ao horário agendado para garantir a pontualidade dos restantes clientes.
@@ -102,7 +109,40 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
               </Text>
             </View>
 
+            {/* Identificação & RAL (DL 24/2014) */}
+            <View style={styles.sectionBox}>
+              <Text style={styles.sectionTitle}>4. Identificação Legal, Livre Resolução & RAL</Text>
+              <Text style={styles.paragraph}>
+                • <Text style={styles.bold}>Entidade:</Text> Almare, Sociedade Unipessoal, Lda • NIF 514827246 • Rua do Couto Paredes 19, 4900-674 Viana do Castelo.
+              </Text>
+              <Text style={styles.paragraph}>
+                • <Text style={styles.bold}>Contactos:</Text> +351 963 481 900 (Barber) • +351 967 753 040 (Beauty) • Almare.lda2026@gmail.com.
+              </Text>
+              <Text style={styles.paragraph}>
+                • <Text style={styles.bold}>Prestação de Serviços:</Text> Serviços exclusivamente presenciais no salão na data/hora reservadas (sem envio físico).
+              </Text>
+              <Text style={styles.paragraph}>
+                • <Text style={styles.bold}>Direito de Livre Resolução (DL 24/2014):</Text> Prazo legal de 14 dias, com exceção para serviços já executados ou com data específica a menos de 24h (art. 17.º).
+              </Text>
+              <Text style={styles.paragraph}>
+                • <Text style={styles.bold}>RAL / Arbitragem:</Text> CIAB — Tribunal Arbitral de Consumo (Viana do Castelo / Braga, www.ciab.pt).
+              </Text>
+            </View>
+
             {/* Botões de Ação Direta */}
+            <TouchableOpacity
+              style={styles.publicLinkBtn}
+              onPress={handleOpenTermsUrl}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.publicLinkBtnText}>
+                📄 Abrir Termos e Condições Completos (Web)
+              </Text>
+              <Text style={styles.publicLinkUrlText} numberOfLines={1}>
+                {PUBLIC_TERMS_URL}
+              </Text>
+            </TouchableOpacity>
+
             <TouchableOpacity
               style={styles.publicLinkBtn}
               onPress={handleOpenPublicUrl}
@@ -130,8 +170,8 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
           <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.85}>
             <Text style={styles.closeBtnText}>Fechar</Text>
           </TouchableOpacity>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };

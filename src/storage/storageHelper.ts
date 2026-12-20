@@ -5,6 +5,7 @@ import { INITIAL_APPOINTMENTS, INITIAL_SERVICES, INITIAL_STAFF, INITIAL_BUSINESS
 
 const KEYS = {
   APPOINTMENTS: '@almare_appointments',
+  CLIENT_OWN_BOOKINGS: '@almare_client_own_bookings',
   SERVICES: '@almare_services_v3',
   SERVICES_LEGACY: '@almare_services',
   DELETED_SERVICES: '@almare_deleted_services',
@@ -86,6 +87,26 @@ export const addAppointment = async (appointment: Appointment): Promise<Appointm
   const existing = await loadAppointments();
   const updated = [appointment, ...existing];
   await saveAppointments(updated);
+  return updated;
+};
+
+// --- CLIENT OWN BOOKINGS (Device-local, RGPD safe) ---
+export const loadClientOwnBookings = async (): Promise<Appointment[]> => {
+  const json = await getItem(KEYS.CLIENT_OWN_BOOKINGS);
+  if (!json) return [];
+  try {
+    const parsed: Appointment[] = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveClientOwnBooking = async (booking: Appointment): Promise<Appointment[]> => {
+  const existing = await loadClientOwnBookings();
+  const filtered = existing.filter(b => b.id !== booking.id);
+  const updated = [booking, ...filtered].slice(0, 30);
+  await setItem(KEYS.CLIENT_OWN_BOOKINGS, JSON.stringify(updated));
   return updated;
 };
 
@@ -298,6 +319,12 @@ export const migrateLegacyConfig = (c: BusinessConfig): BusinessConfig => {
     beautyPhone: fixPhone(c.beautyPhone, INITIAL_BUSINESS_CONFIG.beautyPhone),
     mbwayPhone: fixMbway(c.mbwayPhone, INITIAL_BUSINESS_CONFIG.mbwayPhone || '963 481 900'),
     mbwayPhoneBeauty: fixMbway(c.mbwayPhoneBeauty, INITIAL_BUSINESS_CONFIG.mbwayPhoneBeauty || '967 753 040'),
+    stripeEnabled: false,
+    ifthenpayEnabled: c.ifthenpayEnabled !== undefined ? c.ifthenpayEnabled : true,
+    ifthenpayApiBaseUrl:
+      c.ifthenpayApiBaseUrl && c.ifthenpayApiBaseUrl.trim()
+        ? c.ifthenpayApiBaseUrl.trim()
+        : 'https://europe-west1-almare-553e8.cloudfunctions.net/ifthenpayApi',
   };
 };
 

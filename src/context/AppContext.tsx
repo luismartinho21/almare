@@ -14,6 +14,8 @@ import {
   loadAppointments,
   addAppointment,
   saveAppointments,
+  loadClientOwnBookings,
+  saveClientOwnBooking,
   loadServices,
   saveServices,
   trackDeletedServiceId,
@@ -25,7 +27,11 @@ import {
   saveBusinessConfig,
 } from '../storage/storageHelper';
 import { INITIAL_BUSINESS_CONFIG } from '../constants/mockData';
-import { scheduleTwoHourReminder, checkAndTriggerDueReminders } from '../utils/reminderHelper';
+import {
+  scheduleTwoHourReminder,
+  checkAndTriggerDueReminders,
+  buildReminderNotificationBody,
+} from '../utils/reminderHelper';
 import { getFreeStaffForInterval, getTodayDateString, isServiceCrossBranchBlocking } from '../utils/scheduleHelper';
 import {
   initFirebaseCloud,
@@ -35,6 +41,8 @@ import {
   subscribeToCloudStaff,
   subscribeToCloudConfig,
   cloudSaveAppointment,
+  cloudRescheduleAppointmentAtomic,
+  generateNextSimpleAppointmentId,
   cloudSaveService,
   cloudDeleteService,
   cloudSaveStaffMember,
@@ -42,6 +50,7 @@ import {
   cloudSaveConfig,
   syncAllLocalToCloud,
   onCloudStatusChange,
+  signOutFirebaseAuth,
 } from '../services/firebaseService';
 import {
   FirebaseCredentials,
@@ -57,6 +66,8 @@ interface AppContextType {
   services: Service[];
   staff: StaffMember[];
   appointments: Appointment[];
+  clientOwnBookings: Appointment[];
+  recordClientOwnBooking: (booking: Appointment) => Promise<void>;
   clientHistory: ClientHistoryNote[];
   config: BusinessConfig;
 
@@ -84,6 +95,10 @@ interface AppContextType {
   ) => Promise<Appointment>;
 
   updateAppointmentStatus: (id: string, status: Appointment['status']) => Promise<void>;
+  rescheduleAppointmentAsGestor: (
+    appointmentId: string,
+    params: { date: string; timeSlot: string; staffId?: string }
+  ) => Promise<{ ok: boolean; error?: string; warning?: string }>;
   updateAppointmentPaymentStatus: (
     id: string,
     paymentStatus: 'pending' | 'client_reported_paid' | 'paid'
@@ -120,7 +135,7 @@ interface AppContextType {
   currentStaffMember: StaffMember | null;
   generateStaffPin: (branch: SalonBranch) => string;
   updateStaffWorkingHours: (id: string, workingHours: { start: string; end: string; lunchStart?: string; lunchEnd?: string }) => Promise<void>;
-  updateStaffMember: (updatedMember: StaffMember) => Promise<void>;
+  updateStaffMember: (updatedMember: StaffMember) => Promise<boolean>;
   addStaffMember: (newStaff: Omit<StaffMember, 'id'>) => Promise<StaffMember>;
   deleteStaffMember: (id: string) => Promise<void>;
   addService: (newService: Omit<Service, 'id'>) => Promise<Service>;
@@ -145,6 +160,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [services, setServices] = useState<Service[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [clientOwnBookings, setClientOwnBookings] = useState<Appointment[]>([]);
   const [clientHistory, setClientHistory] = useState<ClientHistoryNote[]>([]);
   const [config, setConfig] = useState<BusinessConfig>(INITIAL_BUSINESS_CONFIG);
 
@@ -156,7 +172,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const ownSessionBookingsRef = useRef<Map<string, Appointment>>(new Map());
 
   useEffect(() => {
+    const prevRole = roleRef.current;
     roleRef.current = role;
+    if (role === 'client' && prevRole !== 'client') {
+      signOutFirebaseAuth();
+    }
   }, [role]);
 
   const currentStaffMember = useMemo(() => {
@@ -318,13 +338,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       loadStaff(),
       loadClientHistory(),
       loadBusinessConfig(),
+      loadClientOwnBookings(),
       AsyncStorage.getItem(PENDING_GESTOR_BOOKINGS_KEY).catch(() => null),
-    ]).then(([loadedServs, loadedStaff, loadedHist, loadedConf, rawPending]) => {
+    ]).then(([loadedServs, loadedStaff, loadedHist, loadedConf, loadedOwnBookings, rawPending]) => {
       if (!active) return;
       setServices(loadedServs);
       setStaff(loadedStaff);
       setClientHistory(loadedHist);
       setConfig(loadedConf);
+      setClientOwnBookings(loadedOwnBookings);
       if (rawPending) {
         try {
           const parsed = JSON.parse(rawPending);
@@ -341,13 +363,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       initFirebaseCloud();
     });
 
-    // Check for any due reminders (2 hours before appointments)
+    // Check for any due reminders (configurable lead time before appointments)
     const runReminderCheck = async () => {
       await checkAndTriggerDueReminders(rem => {
         const branchLabel = rem.branch === 'barber' ? 'Barber' : 'Beauty';
         setActiveNotification({
           title: `⏰ Lembrete Almare ${branchLabel}`,
-          message: `Olá ${rem.clientName}! A sua marcação para ${rem.serviceName} com ${rem.staffName} é hoje às ${rem.timeSlot} (daqui a 2 horas).`,
+          message: buildReminderNotificationBody(rem),
           branch: rem.branch,
         });
       });
@@ -502,7 +524,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isCoupleExperience =
       !!experienceSelection || selectedServices.some(isServiceCrossBranchBlocking);
 
-    const mainId = `app-${Date.now()}`;
+    const mainId = await generateNextSimpleAppointmentId(appointments);
     const oppositeBranch: SalonBranch = branch === 'barber' ? 'beauty' : 'barber';
     const oppositeStaffPool = staff.filter(s => s.branch === oppositeBranch);
     const hasRestaurantExp =
@@ -560,6 +582,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let updated = await addAppointment(newBooking);
     await cloudSaveAppointment(newBooking);
+    const updatedOwn = await saveClientOwnBooking(newBooking);
+    setClientOwnBookings(updatedOwn);
 
     // Se for uma Experiência a 2, bloqueia autenticamente uma vaga no ramo oposto no mesmo dia e horário
     if (isCoupleExperience && freePartnerStaff && partnerId) {
@@ -605,6 +629,129 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return newBooking;
+  };
+
+  const recordClientOwnBooking = useCallback(async (booking: Appointment) => {
+    ownSessionBookingsRef.current.set(booking.id, booking);
+    const updatedOwn = await saveClientOwnBooking(booking);
+    setClientOwnBookings(updatedOwn);
+  }, []);
+
+  const rescheduleAppointmentAsGestor = async (
+    appointmentId: string,
+    params: { date: string; timeSlot: string; staffId?: string }
+  ): Promise<{ ok: boolean; error?: string; warning?: string }> => {
+    const target = appointments.find(a => a.id === appointmentId);
+    if (!target) {
+      return { ok: false, error: 'Marcação não encontrada.' };
+    }
+    if (target.status !== 'confirmed') {
+      return { ok: false, error: 'Apenas marcações confirmadas podem ser remarcadas.' };
+    }
+
+    const nextStaffId = params.staffId || target.staffId;
+    const nextStaff = staff.find(s => s.id === nextStaffId);
+    const nextStaffName = nextStaff?.name || target.staffName;
+
+    if (
+      target.date === params.date &&
+      target.timeSlot === params.timeSlot &&
+      target.staffId === nextStaffId
+    ) {
+      return { ok: false, error: 'Selecione uma nova data, hora ou profissional.' };
+    }
+
+    const linkedId = target.linkedAppointmentId;
+    const partnerApp = linkedId ? appointments.find(a => a.id === linkedId) : undefined;
+    const otherAppointments = appointments.filter(
+      a => a.id !== target.id && (!linkedId || a.id !== linkedId)
+    );
+
+    const nowIso = new Date().toISOString();
+    const updatedMain: Appointment = {
+      ...target,
+      date: params.date,
+      timeSlot: params.timeSlot,
+      staffId: nextStaffId,
+      staffName: nextStaffName,
+      rescheduleCount: Number(target.rescheduleCount || 0) + 1,
+      rescheduledAt: nowIso,
+      rescheduledBy: 'gestor',
+      rescheduledFrom: {
+        date: target.date,
+        timeSlot: target.timeSlot,
+        staffId: target.staffId,
+        staffName: target.staffName,
+      },
+      reminderNotified: false,
+    };
+
+    let updatedPartner: Appointment | null = null;
+    let warning: string | undefined;
+
+    if (partnerApp && partnerApp.status === 'confirmed') {
+      const partnerBranchStaff = staff.filter(s => s.branch === partnerApp.branch);
+      const hasRestaurantExp = Boolean(partnerApp.experienceSelection);
+      const freePartnerStaffList = getFreeStaffForInterval(
+        partnerBranchStaff,
+        params.timeSlot,
+        partnerApp.serviceDuration || target.serviceDuration,
+        params.date,
+        otherAppointments,
+        new Date(),
+        hasRestaurantExp
+      );
+
+      const preferredPartner =
+        freePartnerStaffList.find(s => s.id === partnerApp.staffId) || freePartnerStaffList[0];
+
+      if (!preferredPartner) {
+        return {
+          ok: false,
+          error: `Sem profissional livre no ramo ${partnerApp.branch === 'barber' ? 'Barber' : 'Beauty'} para a Experiência a 2 nesse horário. Escolha outro horário.`,
+        };
+      }
+
+      if (preferredPartner.id !== partnerApp.staffId) {
+        warning = `Profissional parceiro atualizado para ${preferredPartner.name} na Experiência a 2.`;
+      }
+
+      updatedPartner = {
+        ...partnerApp,
+        date: params.date,
+        timeSlot: params.timeSlot,
+        staffId: preferredPartner.id,
+        staffName: preferredPartner.name,
+        rescheduleCount: Number(partnerApp.rescheduleCount || 0) + 1,
+        rescheduledAt: nowIso,
+        rescheduledBy: 'gestor',
+        rescheduledFrom: {
+          date: partnerApp.date,
+          timeSlot: partnerApp.timeSlot,
+          staffId: partnerApp.staffId,
+          staffName: partnerApp.staffName,
+        },
+      };
+    }
+
+    const savedToCloud = await cloudRescheduleAppointmentAtomic(updatedMain, updatedPartner);
+    if (!savedToCloud && cloudConnected) {
+      return { ok: false, error: 'Erro ao gravar a remarcação na nuvem. Tente novamente.' };
+    }
+
+    const updatedList = appointments.map(a => {
+      if (a.id === updatedMain.id) return updatedMain;
+      if (updatedPartner && a.id === updatedPartner.id) return updatedPartner;
+      return a;
+    });
+    await saveAppointments(updatedList);
+    setAppointments(updatedList);
+
+    if (ownSessionBookingsRef.current.has(updatedMain.id)) {
+      ownSessionBookingsRef.current.set(updatedMain.id, updatedMain);
+    }
+
+    return { ok: true, warning };
   };
 
   const updateAppointmentStatus = async (id: string, status: Appointment['status']) => {
@@ -856,11 +1003,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateStaffMember = async (updatedMember: StaffMember) => {
+  const updateStaffMember = async (updatedMember: StaffMember): Promise<boolean> => {
     const updated = staff.map(s => (s.id === updatedMember.id ? updatedMember : s));
     await saveStaff(updated);
     setStaff(updated);
-    await cloudSaveStaffMember(updatedMember);
+    return await cloudSaveStaffMember(updatedMember);
   };
 
   const updateConfig = async (newConfig: BusinessConfig) => {
@@ -900,6 +1047,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         services,
         staff,
         appointments,
+        clientOwnBookings,
+        recordClientOwnBooking,
         clientHistory,
         config,
         cloudConnected,
@@ -908,6 +1057,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         connectCloudWithCredentials,
         createAppointment,
         updateAppointmentStatus,
+        rescheduleAppointmentAsGestor,
         updateAppointmentPaymentStatus,
         updateAppointmentStripeFields,
         updateAppointmentReminder,

@@ -231,19 +231,25 @@ export const GestorProfileCard: React.FC<GestorProfileCardProps> = ({ branch, va
         animationType="slide"
         onRequestClose={() => !saving && setModalVisible(false)}
       >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => !saving && setModalVisible(false)}
-        >
+        <View style={styles.modalOverlay}>
           <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => !saving && setModalVisible(false)}
+          />
+          <View
             style={[
               styles.modalCard,
               isDark ? styles.modalCardBarber : styles.modalCardBeauty,
               isDark && !isBarber && { borderColor: '#F472B6' },
             ]}
-            onPress={e => e.stopPropagation()}
           >
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScrollView}
+              contentContainerStyle={styles.modalScrollInner}
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+              keyboardShouldPersistTaps="handled"
+            >
               <Text style={[styles.modalTitle, { color: isDark ? accentColor : '#3B1C26' }]}>
                 Perfil &amp; Acesso do Gestor
               </Text>
@@ -355,8 +361,8 @@ export const GestorProfileCard: React.FC<GestorProfileCardProps> = ({ branch, va
                 </Text>
               </TouchableOpacity>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -530,9 +536,17 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     borderRadius: 16,
-    padding: 18,
     borderWidth: 1.5,
     maxHeight: '88%',
+    overflow: 'hidden',
+  },
+  modalScrollView: {
+    width: '100%',
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  modalScrollInner: {
+    padding: 18,
   },
   modalCardBarber: {
     backgroundColor: '#18181C',

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+﻿import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -35,6 +35,7 @@ import { ExperienceEditorModal } from '../components/ExperienceEditorModal';
 import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
 import { ZoneConfigSection } from '../components/ZoneConfigSection';
 import { CancelRefundModal } from '../components/CancelRefundModal';
+import { GestorRescheduleModal } from '../components/GestorRescheduleModal';
 import { getStripePaymentBadgeInfo } from '../services/stripeService';
 import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
@@ -75,6 +76,7 @@ export const GestorBarberView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<GestorTabKey>('agenda');
   const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
   const [cancelTargetApp, setCancelTargetApp] = useState<Appointment | null>(null);
+  const [rescheduleTargetApp, setRescheduleTargetApp] = useState<Appointment | null>(null);
   const mainScrollRef = useRef<ScrollView>(null);
   const [dateFilter, setDateFilter] = useState<'today' | 'custom' | 'past' | 'future' | 'all'>('today');
   const [customDate, setCustomDate] = useState<string>(getTodayDateString());
@@ -354,7 +356,7 @@ export const GestorBarberView: React.FC = () => {
     }
 
     if (editingStaffMember) {
-      await updateStaffMember({
+      const cloudOk = await updateStaffMember({
         ...editingStaffMember,
         pin: staffPin.trim() || editingStaffMember.pin,
         avatar: staffAvatar.trim() || DEFAULT_BARBER_AVATAR,
@@ -373,7 +375,11 @@ export const GestorBarberView: React.FC = () => {
           lunchEnd: staffLunchEnd.trim() || '14:00',
         },
       });
-      setStaffFeedbackMsg(`Barbeiro ${staffName} atualizado com sucesso!`);
+      setStaffFeedbackMsg(
+        cloudOk
+          ? `Barbeiro ${staffName} atualizado com sucesso!`
+          : `Guardado neste dispositivo, mas NÃO sincronizou para a nuvem. Verifique a ligação ou volte a entrar com o PIN.`
+      );
     } else {
       await addStaffMember({
         branch: 'barber',
@@ -617,7 +623,7 @@ export const GestorBarberView: React.FC = () => {
     if (isExperience && (!expPersonalized || !expConfigDraft || expConfigDraft.restaurants.length === 0)) {
       Alert.alert(
         'Personalizar Experiência',
-        'Para guardar um serviço com Experiência Exclusiva, personalize primeiro os restaurantes parceiros e os respetivos valores de voucher.'
+        'Para guardar um serviço com Experiência Exclusiva, personalize primeiro os restaurantes parceiros e os respetivos valores de menu.'
       );
       setExpEditorVisible(true);
       return;
@@ -1134,7 +1140,7 @@ export const GestorBarberView: React.FC = () => {
                           </View>
                         </View>
                         <Text style={{ fontSize: 11, color: '#E4E4E7', marginTop: 2 }}>
-                          Voucher Selecionado: {app.experienceSelection.menuName}
+                          Menu Selecionado: {app.experienceSelection.menuName}
                         </Text>
 
                         {/* Botões de controlo rápido do pagamento NIB/IBAN ou Entidade/Referência */}
@@ -1200,6 +1206,12 @@ export const GestorBarberView: React.FC = () => {
                       </View>
                     ) : null}
                     {app.notes ? <Text style={styles.notesText}>Nota: &quot;{app.notes}&quot;</Text> : null}
+                    {app.rescheduledFrom ? (
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#FBBF24', marginTop: 4 }}>
+                        ↻ Remarcada de {app.rescheduledFrom.date.split('-').reverse().slice(0, 2).join('/')} {app.rescheduledFrom.timeSlot}
+                        {app.rescheduledBy === 'client' ? ' (pelo cliente)' : ''}
+                      </Text>
+                    ) : null}
                   </View>
 
                   {/* Action Buttons */}
@@ -1213,6 +1225,15 @@ export const GestorBarberView: React.FC = () => {
                         }}
                       >
                         <Text style={styles.notifyBtnText}>WhatsApp</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {app.status === 'confirmed' && (
+                      <TouchableOpacity
+                        style={[styles.notifyBtn, { borderColor: '#D4AF37', backgroundColor: 'rgba(212, 175, 55, 0.14)' }]}
+                        onPress={() => setRescheduleTargetApp(app)}
+                      >
+                        <Text style={[styles.notifyBtnText, { color: '#FDE68A' }]}>📅 Remarcar</Text>
                       </TouchableOpacity>
                     )}
 
@@ -1252,6 +1273,14 @@ export const GestorBarberView: React.FC = () => {
                 await updateAppointmentStatus(target.id, 'cancelled');
               }}
               onClose={() => setCancelTargetApp(null)}
+            />
+
+            <GestorRescheduleModal
+              key={rescheduleTargetApp?.id || 'reschedule-closed'}
+              visible={Boolean(rescheduleTargetApp)}
+              appointment={rescheduleTargetApp}
+              variant="dark"
+              onClose={() => setRescheduleTargetApp(null)}
             />
           </View>
         )}
@@ -1332,7 +1361,7 @@ export const GestorBarberView: React.FC = () => {
                         </Text>
                         {item.experienceConfig.restaurants.map(r => (
                           <Text key={r.id} style={{ fontSize: 10, color: '#E4E4E7', marginTop: 2 }}>
-                            • {r.name} ({r.menus.length} vouchers)
+                            • {r.name} ({r.menus.length} menus)
                           </Text>
                         ))}
                       </View>
@@ -1566,9 +1595,10 @@ export const GestorBarberView: React.FC = () => {
 
       {/* Modal: Adicionar / Editar Funcionário e Disponibilidade */}
       <Modal visible={staffModalVisible} transparent animationType="slide" onRequestClose={() => setStaffModalVisible(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setStaffModalVisible(false)}>
-          <Pressable style={[styles.modalBody, { maxHeight: '92%' }]} onPress={e => e.stopPropagation()}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setStaffModalVisible(false)} />
+          <View style={[styles.modalBody, { maxHeight: '92%' }]}>
+            <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
               <Text style={styles.modalTitle}>
                 {editingStaffMember ? `Editar ${editingStaffMember.name}` : 'Novo Barbeiro'}
               </Text>
@@ -1964,15 +1994,16 @@ export const GestorBarberView: React.FC = () => {
                 <Text style={styles.cancelModalBtnText}>Fechar</Text>
               </TouchableOpacity>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
 
       {/* Modal: Adicionar / Editar Serviço Barber */}
       <Modal visible={serviceModalVisible && !expEditorVisible} transparent animationType="slide" onRequestClose={() => setServiceModalVisible(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setServiceModalVisible(false)}>
-          <Pressable style={[styles.modalBody, { maxHeight: '90%' }]} onPress={e => e.stopPropagation()}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setServiceModalVisible(false)} />
+          <View style={[styles.modalBody, { maxHeight: '90%' }]}>
+            <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
               <Text style={styles.modalTitle}>
                 {editingService ? 'Editar Serviço Barber' : 'Novo Serviço Barber'}
               </Text>
@@ -2350,8 +2381,8 @@ export const GestorBarberView: React.FC = () => {
                 <Text style={styles.cancelModalBtnText}>Cancelar</Text>
               </TouchableOpacity>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
 
       {/* Modal: Editor de Experiência (Restaurantes Parceiros & Menus) */}

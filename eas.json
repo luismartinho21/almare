@@ -22,6 +22,19 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "alpha",
+        "releaseStatus": "completed"
+      },
+      "ios": {
+        "ascApiKeyPath": "./AuthKey_QCYT22LT55.p8",
+        "ascApiKeyIssuerId": "da3c877a-63e3-4b42-973e-3a709df23a92",
+        "ascApiKeyId": "QCYT22LT55",
+        "appleTeamId": "9PF7L67449",
+        "ascAppId": "6848174239"
+      }
+    }
   }
 }

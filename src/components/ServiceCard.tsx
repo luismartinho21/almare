@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import {
   Service,
@@ -670,15 +670,15 @@ const InlineExperienceAccordion: React.FC<InlineExperienceAccordionProps> = ({
             }}
           >
             <Text style={{ fontSize: 11, fontWeight: '800', color: accentColor }}>
-              ✨ Reserva Concierge &amp; Voucher de Jantar
+              ✨ Reserva Concierge &amp; menu de Jantar
             </Text>
             <Text style={{ fontSize: 10.5, color: isBarber ? '#D4D4D8' : '#4B5563', marginTop: 2, lineHeight: 15 }}>
-              Para confirmar é necessário o pré-pagamento mínimo de 50% no agendamento. Cancelamento com reembolso até 25h antes — após esse prazo não será reembolsado.
+              Para confirmar é necessário o pré-pagamento mínimo de 50% no agendamento. Cancelamento com reembolso até 24h antes — após esse prazo não será reembolsado.
             </Text>
           </View>
 
           <Text style={[styles.dropdownSubtitle, { color: isBarber ? '#A1A1AA' : '#6B7280' }]}>
-            Passo 1: Escolha 1 dos {restaurants.length} restaurantes parceiros e, de seguida, o valor do voucher (extra que acresce ao valor total):
+            Passo 1: Escolha 1 dos {restaurants.length} restaurantes parceiros e, de seguida, o valor do menu (extra que acresce ao valor total):
           </Text>
 
           {/* PASSO 1: LISTA DOS RESTAURANTES */}
@@ -734,130 +734,104 @@ const InlineExperienceAccordion: React.FC<InlineExperienceAccordionProps> = ({
                 </Text>
 
                 <Text style={[styles.inlineExpMenusHint, { color: accentColor }]}>
-                  🎟️ {((rest.menus || []).filter(m => (m.priceSupplement || 0) > 0).length || 4)} opções de voucher {isRestSelected ? '• Ver valores abaixo ▼' : '• Toque para escolher'}
+                  🍽️ {(rest.menus || []).length} {(rest.menus || []).length === 1 ? 'menu disponível' : 'menus disponíveis'} {isRestSelected ? '• Ver menus abaixo ▼' : '• Toque para escolher'}
                 </Text>
               </TouchableOpacity>
             );
           })}
 
-          {/* PASSO 2: VALOR DO VOUCHER (EXTRA) DO RESTAURANTE SELECIONADO */}
+          {/* PASSO 2: ESCOLHER MENU DO RESTAURANTE SELECIONADO */}
           {activeRestaurant ? (
             <View style={[styles.inlineMenusSection, { borderTopColor: isBarber ? '#2E2E3A' : '#E8E3D5' }]}>
               <Text style={[styles.inlineMenusHeading, { color: accentColor }]}>
-                🎟️ 2. Escolha o Valor do Voucher (Extra) em {activeRestaurant.name}:
+                🍽️ 2. Escolha o Menu em {activeRestaurant.name}:
               </Text>
 
-              {(() => {
-                const configuredVouchers = (activeRestaurant.menus || []).filter(
-                  m => (m.priceSupplement || 0) > 0
-                );
-                const voucherList =
-                  configuredVouchers.length > 0
-                    ? configuredVouchers
-                    : [
-                        {
-                          id: `${activeRestaurant.id}-v40`,
-                          name: 'Voucher 40 €',
-                          description: 'Voucher extra de 40 € para consumo livre na carta do restaurante parceiro.',
-                          priceSupplement: 40,
-                        },
-                        {
-                          id: `${activeRestaurant.id}-v60`,
-                          name: 'Voucher 60 €',
-                          description: 'Voucher extra de 60 € para jantar a dois no restaurante parceiro.',
-                          priceSupplement: 60,
-                        },
-                        {
-                          id: `${activeRestaurant.id}-v80`,
-                          name: 'Voucher 80 €',
-                          description: 'Voucher extra de 80 € para experiência gastronómica completa.',
-                          priceSupplement: 80,
-                        },
-                        {
-                          id: `${activeRestaurant.id}-v100`,
-                          name: 'Voucher 100 €',
-                          description: 'Voucher extra Premium de 100 € para jantar especial.',
-                          priceSupplement: 100,
-                        },
-                      ];
+              {(activeRestaurant.menus || []).map((menu, mIdx) => {
+                const isMenuSelected =
+                  experienceSelection?.restaurantId === activeRestaurant.id &&
+                  experienceSelection?.menuId === menu.id;
+                const amt = menu.priceSupplement || 0;
 
-                return voucherList.map(voucher => {
-                  const isVoucherSelected =
-                    experienceSelection?.restaurantId === activeRestaurant.id &&
-                    experienceSelection?.menuId === voucher.id;
-                  const amt = voucher.priceSupplement || 0;
-
-                  return (
-                    <TouchableOpacity
-                      key={voucher.id}
-                      style={[
-                        styles.inlineMenuCard,
-                        {
-                          backgroundColor: isVoucherSelected
-                            ? (isBarber ? '#333024' : '#FFF0C7')
-                            : (isBarber ? '#1A1A22' : '#FAF7EE'),
-                          borderColor: isVoucherSelected
-                            ? accentColor
-                            : (isBarber ? '#2C2C38' : '#E6DFCC'),
-                          borderWidth: isVoucherSelected ? 1.8 : 1,
-                        },
-                      ]}
-                      onPress={() => {
-                        onSelectExperienceSelection?.({
-                          serviceId: service.id,
-                          restaurantId: activeRestaurant.id,
-                          restaurantName: activeRestaurant.name,
-                          menuId: voucher.id,
-                          menuName: voucher.name,
-                          priceSupplement: amt,
-                          notes: `${activeRestaurant.name} • ${voucher.name} (+${amt.toFixed(2)} €)`,
-                        });
-                      }}
-                      activeOpacity={0.78}
-                    >
-                      <View style={styles.inlineExpTopRow}>
-                        <View style={{ flex: 1, marginRight: 8 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <Text style={[styles.inlineExpTag, { color: accentColor }]}>
-                              🎟️ VOUCHER EXTRA
-                            </Text>
+                return (
+                  <TouchableOpacity
+                    key={menu.id}
+                    style={[
+                      styles.inlineMenuCard,
+                      {
+                        backgroundColor: isMenuSelected
+                          ? (isBarber ? '#333024' : '#FFF0C7')
+                          : (isBarber ? '#1A1A22' : '#FAF7EE'),
+                        borderColor: isMenuSelected
+                          ? accentColor
+                          : (isBarber ? '#2C2C38' : '#E6DFCC'),
+                        borderWidth: isMenuSelected ? 1.8 : 1,
+                      },
+                    ]}
+                    onPress={() => {
+                      onSelectExperienceSelection?.({
+                        serviceId: service.id,
+                        restaurantId: activeRestaurant.id,
+                        restaurantName: activeRestaurant.name,
+                        menuId: menu.id,
+                        menuName: menu.name,
+                        priceSupplement: amt,
+                        notes:
+                          amt > 0
+                            ? `${activeRestaurant.name} • ${menu.name} (+${amt.toFixed(2)} €)`
+                            : `${activeRestaurant.name} • ${menu.name}`,
+                      });
+                    }}
+                    activeOpacity={0.78}
+                  >
+                    <View style={styles.inlineExpTopRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={[styles.inlineExpTag, { color: accentColor }]}>
+                            🍽️ MENU {mIdx + 1}
+                          </Text>
+                          {amt > 0 ? (
                             <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#10B981' }}>
                               +{amt.toFixed(2)} €
                             </Text>
-                          </View>
-                          <Text style={[styles.inlineMenuTitle, { color: isBarber ? '#FFF' : '#111827' }]}>
-                            {voucher.name}
-                          </Text>
-                        </View>
-
-                        <View
-                          style={[
-                            styles.inlineRadioCircle,
-                            isVoucherSelected && { backgroundColor: accentColor, borderColor: accentColor },
-                          ]}
-                        >
-                          {isVoucherSelected && (
-                            <Text style={{ fontSize: 11, fontWeight: '900', color: isBarber ? '#000' : '#111' }}>
-                              ✓
+                          ) : (
+                            <Text style={{ fontSize: 10, fontWeight: '800', color: '#10B981' }}>
+                              Incluído
                             </Text>
                           )}
                         </View>
+                        <Text style={[styles.inlineMenuTitle, { color: isBarber ? '#FFF' : '#111827' }]}>
+                          {menu.name}
+                        </Text>
                       </View>
 
-                      {voucher.description ? (
-                        <Text style={[styles.inlineExpDesc, { color: isBarber ? '#E4E4E7' : '#374151', marginTop: 4 }]}>
-                          {voucher.description}
-                        </Text>
-                      ) : null}
-                    </TouchableOpacity>
-                  );
-                });
-              })()}
+                      <View
+                        style={[
+                          styles.inlineRadioCircle,
+                          isMenuSelected && { backgroundColor: accentColor, borderColor: accentColor },
+                        ]}
+                      >
+                        {isMenuSelected && (
+                          <Text style={{ fontSize: 11, fontWeight: '900', color: isBarber ? '#000' : '#111' }}>
+                            ✓
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+
+                    {menu.description ? (
+                      <Text style={[styles.inlineExpDesc, { color: isBarber ? '#E4E4E7' : '#374151', marginTop: 4 }]}>
+                        {menu.description}
+                      </Text>
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           ) : (
             <View style={[styles.inlinePickPrompt, { borderColor: isBarber ? '#333340' : '#E5DEC9' }]}>
               <Text style={{ fontSize: 11, color: isBarber ? '#A1A1AA' : '#6B7280', fontStyle: 'italic' }}>
-                👆 Selecione primeiro 1 restaurante acima para escolher o valor do voucher extra.
+                👆 Selecione primeiro 1 restaurante acima para escolher o menu.
               </Text>
             </View>
           )}
