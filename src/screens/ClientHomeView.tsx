@@ -248,6 +248,16 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
               <View style={styles.beautyLine} />
             </Animated.View>
 
+            {/* Botão ENTRAR — Estética */}
+            <Animated.View
+              style={[styles.enterBtnWrapper, { opacity: beautyFrontContentOpacity }]}
+              pointerEvents="none"
+            >
+              <View style={styles.beautyEnterBtn}>
+                <Text style={styles.beautyEnterText}>ENTRAR</Text>
+              </View>
+            </Animated.View>
+
             {/* Overlay que unifica o fundo da capa estacionária ao virar, eliminando qualquer dobra ou contraste divisório */}
             <Animated.View
               style={[
@@ -312,6 +322,16 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
               <View style={styles.barberLine} />
             </Animated.View>
 
+            {/* Botão ENTRAR — Barbearia */}
+            <Animated.View
+              style={[styles.enterBtnWrapper, { opacity: barberFrontContentOpacity }]}
+              pointerEvents="none"
+            >
+              <View style={styles.barberEnterBtn}>
+                <Text style={styles.barberEnterText}>ENTRAR</Text>
+              </View>
+            </Animated.View>
+
             {/* Overlay que unifica o fundo da capa estacionária ao virar, eliminando qualquer dobra ou contraste divisório */}
             <Animated.View
               style={[
@@ -334,38 +354,61 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
           style={[styles.privacyFooterWrapper, { opacity: buttonsFadeAnim }]}
           pointerEvents="box-none"
         >
-          <View style={styles.footerPillsRow}>
-            {canShowInstallBtn && (
+          <View style={{ flexDirection: 'row', width: '100%', alignItems: 'center' }}>
+            {/* Lado Esquerdo (Beauty): Botão Remarcar ou Cancelar */}
+            <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 6 }}>
+              {canShowInstallBtn && (
+                <TouchableOpacity
+                  style={[styles.privacyPillBtn, styles.installPillBtn, { marginBottom: 6 }]}
+                  onPress={handleInstallAppPress}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[styles.privacyPillText, styles.installPillText]}>
+                    📲 Instalar App
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               <TouchableOpacity
-                style={[styles.privacyPillBtn, styles.installPillBtn]}
-                onPress={handleInstallAppPress}
+                style={[
+                  styles.privacyPillBtn,
+                  {
+                    borderColor: '#D4AF37',
+                    maxWidth: '100%',
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 16,
+                  },
+                ]}
+                onPress={() => setRescheduleModalVisible(true)}
                 activeOpacity={0.85}
               >
-                <Text style={[styles.privacyPillText, styles.installPillText]}>
-                  📲 Instalar App
+                <Text
+                  style={[
+                    styles.privacyPillText,
+                    { color: '#FDE68A', textAlign: 'center', lineHeight: 14 },
+                  ]}
+                  numberOfLines={2}
+                >
+                  📅 Remarcar ou Cancelar
                 </Text>
               </TouchableOpacity>
-            )}
+            </View>
 
-            <TouchableOpacity
-              style={[styles.privacyPillBtn, { borderColor: '#D4AF37' }]}
-              onPress={() => setRescheduleModalVisible(true)}
-              activeOpacity={0.85}
-            >
-              <Text style={[styles.privacyPillText, { color: '#FDE68A' }]}>
-                📅 Remarcar ou Cancelar
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={{ justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 6 }}
-              onPress={() => setInfoModalVisible(true)}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.privacyPillText, { color: '#E5E7EB', opacity: 0.9 }]}>
-                Horário e Morada
-              </Text>
-            </TouchableOpacity>
+            {/* Lado Direito (Barber): Texto dourado de Morada e Horário */}
+            <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 8 }}>
+              <TouchableOpacity
+                style={{ justifyContent: 'center', paddingVertical: 4 }}
+                onPress={() => setInfoModalVisible(true)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.privacyPillText, { color: '#D4AF37', fontWeight: '700', fontSize: 10, textAlign: 'center', lineHeight: 14 }]}>
+                  {config.barberAddress || 'Almare Barber & Beauty'}
+                  {'\n'}
+                  {config.barberOpenDays || 'Terça a Sábado: 09:30–12:30 / 14:00–19:00'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           </Animated.View>
@@ -509,6 +552,41 @@ const styles = StyleSheet.create({
     width: 26,
     height: 1.5,
     backgroundColor: '#D4AF37',
+  },
+  enterBtnWrapper: {
+    position: 'absolute',
+    bottom: '22%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  beautyEnterBtn: {
+    borderWidth: 1.5,
+    borderColor: '#B8860B',
+    backgroundColor: 'rgba(250, 247, 242, 0.9)',
+    paddingHorizontal: 26,
+    paddingVertical: 10,
+    borderRadius: 24,
+  },
+  beautyEnterText: {
+    color: '#B8860B',
+    fontSize: 12.5,
+    fontWeight: '800',
+    letterSpacing: 3,
+  },
+  barberEnterBtn: {
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    backgroundColor: 'rgba(17, 17, 22, 0.88)',
+    paddingHorizontal: 26,
+    paddingVertical: 10,
+    borderRadius: 24,
+  },
+  barberEnterText: {
+    color: '#D4AF37',
+    fontSize: 12.5,
+    fontWeight: '800',
+    letterSpacing: 3,
   },
   privacyFooterWrapper: {
     position: 'absolute',

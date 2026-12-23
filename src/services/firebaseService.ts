@@ -112,7 +112,11 @@ export const signInWithServerPin = async (
   pin: string,
   apiBaseUrl?: string
 ): Promise<ServerPinAuthResult> => {
-  const base = (apiBaseUrl && apiBaseUrl.trim() ? apiBaseUrl : DEFAULT_AUTH_API_BASE_URL).replace(/\/+$/, '');
+  const base = (
+    apiBaseUrl && apiBaseUrl.trim() && apiBaseUrl.includes('cloudfunctions.net')
+      ? apiBaseUrl
+      : DEFAULT_AUTH_API_BASE_URL
+  ).replace(/\/+$/, '');
   try {
     const response = await fetch(`${base}/verify-pin`, {
       method: 'POST',
@@ -585,8 +589,10 @@ export const cloudSaveService = async (service: Service): Promise<void> => {
     await setDoc(doc(dbInstance, 'services', service.id), sanitizeForFirestore(service));
   } catch (e: unknown) {
     console.warn('[Firebase Cloud] Failed to save service to cloud:', e);
+    const errDetail = e instanceof Error ? e.message : String(e);
+    const uid = authInstance?.currentUser?.uid || 'sem-sessao';
     if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-      window.alert('⚠️ Não foi possível gravar o serviço na nuvem. Saia do modo Gestor e volte a entrar com o PIN.');
+      window.alert(`⚠️ Erro ao gravar serviço (${uid}): ${errDetail}`);
     }
   }
 };

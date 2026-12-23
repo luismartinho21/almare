@@ -36,6 +36,7 @@ import { ServiceScheduleEditor } from '../components/ServiceScheduleEditor';
 import { ZoneConfigSection } from '../components/ZoneConfigSection';
 import { CancelRefundModal } from '../components/CancelRefundModal';
 import { GestorRescheduleModal } from '../components/GestorRescheduleModal';
+import { GestorAgendaCalendar } from '../components/GestorAgendaCalendar';
 import { getStripePaymentBadgeInfo } from '../services/stripeService';
 import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
@@ -74,6 +75,7 @@ export const GestorBarberView: React.FC = () => {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<GestorTabKey>('agenda');
+  const [agendaDisplayMode, setAgendaDisplayMode] = useState<'calendar' | 'list'>('calendar');
   const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
   const [cancelTargetApp, setCancelTargetApp] = useState<Appointment | null>(null);
   const [rescheduleTargetApp, setRescheduleTargetApp] = useState<Appointment | null>(null);
@@ -778,6 +780,67 @@ export const GestorBarberView: React.FC = () => {
         {/* ============================================================ */}
         {activeTab === 'agenda' && (
           <View>
+            {/* Alternador Calendário Visual (Dia / 3 Dias / Semana) vs Lista */}
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: agendaDisplayMode === 'calendar' ? '#D4AF37' : '#2A2A35',
+                  backgroundColor: agendaDisplayMode === 'calendar' ? '#D4AF37' : '#18181F',
+                  alignItems: 'center',
+                }}
+                onPress={() => setAgendaDisplayMode('calendar')}
+                activeOpacity={0.85}
+              >
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: '800',
+                    color: agendaDisplayMode === 'calendar' ? '#111116' : '#E5E7EB',
+                  }}
+                >
+                  📅 Calendário (Dia / 3D / Sem.)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: agendaDisplayMode === 'list' ? '#D4AF37' : '#2A2A35',
+                  backgroundColor: agendaDisplayMode === 'list' ? '#D4AF37' : '#18181F',
+                  alignItems: 'center',
+                }}
+                onPress={() => setAgendaDisplayMode('list')}
+                activeOpacity={0.85}
+              >
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: '800',
+                    color: agendaDisplayMode === 'list' ? '#111116' : '#E5E7EB',
+                  }}
+                >
+                  📋 Lista & Filtros
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {agendaDisplayMode === 'calendar' && (
+              <GestorAgendaCalendar
+                branch="barber"
+                appointments={appointments}
+                staff={staff}
+                onReschedule={app => setRescheduleTargetApp(app)}
+                onComplete={app => updateAppointmentStatus(app.id, 'completed')}
+                onCancel={app => setCancelTargetApp(app)}
+              />
+            )}
+
             {/* KPI Stat Cards */}
             <View style={styles.statsGrid}>
                   <View style={styles.statCard}>

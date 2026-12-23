@@ -203,79 +203,6 @@ const handleMbWayRequest = async (req: Request, res: Response): Promise<void> =>
 };
 
 // =============================================================================
-// HOOK DE NOTIFICAÇÃO AUTOMÁTICA (WHATSAPP BUSINESS CLOUD API / SMS)
-// =============================================================================
-const notifyPaymentConfirmed = async (
-  appointment: AppointmentDoc,
-  amount: number,
-  nextStatus: 'deposit_paid' | 'paid'
-): Promise<void> => {
-  const waToken = process.env.WHATSAPP_CLOUD_TOKEN?.trim();
-  const waPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
-  const smsWebhookUrl = process.env.SMS_WEBHOOK_URL?.trim();
-
-  if (!waToken && !smsWebhookUrl) {
-    logger.info('[notify] WhatsApp/SMS ainda não configurado; notificação ignorada.', {
-      id: appointment.id,
-      nextStatus,
-    });
-    return;
-  }
-
-  const rawPhone = String(appointment.clientPhone || '').replace(/\D+/g, '');
-  const toPhone = rawPhone.length === 9 ? `351${rawPhone}` : rawPhone;
-  if (!toPhone) return;
-
-  const summary =
-    `Almare: Reserva ${appointment.id || ''} confirmada (${amount.toFixed(2)} €). ` +
-    `${appointment.serviceName || 'Serviço'} — ${appointment.date || ''} às ${appointment.timeSlot || ''}.`;
-
-  if (waToken && waPhoneNumberId) {
-    try {
-      const resp = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(waPhoneNumberId)}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${waToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: toPhone,
-            type: 'text',
-            text: { body: summary },
-          }),
-        }
-      );
-      if (!resp.ok) {
-        logger.warn('[notify] WhatsApp Cloud API falhou', { status: resp.status });
-      }
-    } catch (err) {
-      logger.warn('[notify] Erro ao enviar WhatsApp Cloud API', err);
-    }
-  }
-
-  if (smsWebhookUrl) {
-    try {
-      await fetch(smsWebhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: toPhone,
-          message: summary,
-          appointmentId: appointment.id,
-          paymentStatus: nextStatus,
-          amount,
-        }),
-      });
-    } catch (err) {
-      logger.warn('[notify] Erro ao enviar SMS webhook', err);
-    }
-  }
-};
-
-// =============================================================================
 // GET /callback — a Ifthenpay avisa que o pagamento foi concluído
 // =============================================================================
 const handleCallback = async (req: Request, res: Response): Promise<void> => {
@@ -354,7 +281,6 @@ const handleCallback = async (req: Request, res: Response): Promise<void> => {
     }
 
     logger.info('[ifthenpay] pagamento confirmado', { orderId, nextStatus, amount });
-    void notifyPaymentConfirmed(appointment, amount, nextStatus);
     res.status(200).send('OK');
   } catch (err: unknown) {
     logger.error('[ifthenpay] callback erro', err);
@@ -584,7 +510,6 @@ const handleCcardReturn = async (req: Request, res: Response): Promise<void> => 
           );
       }
       logger.info('[ifthenpay] pagamento cartão confirmado', { orderId, nextStatus, amount });
-      void notifyPaymentConfirmed(appointment, amount, nextStatus);
     }
 
     res
