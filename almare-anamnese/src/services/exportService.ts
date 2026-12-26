@@ -1,4 +1,11 @@
-import { AnamneseRecord } from '../types';
+import {
+  AnamneseQuestionConfig,
+  AnamneseRecord,
+  AnamneseTemplate,
+  DEFAULT_ANAMNESE_TEMPLATE,
+  extractAnswersFromRecord,
+  resolveQuestionsForRecord,
+} from '../types';
 
 export function exportAnamneseJson(record: AnamneseRecord): void {
   const blob = new Blob([JSON.stringify(record, null, 2)], {
@@ -19,12 +26,6 @@ export function exportAnamneseJson(record: AnamneseRecord): void {
   URL.revokeObjectURL(url);
 }
 
-const fmtYesNo = (val: boolean, detail?: string): string => {
-  if (!val) return '<span class="badge-no">Não</span>';
-  const det = detail && detail.trim() ? ` — <em>${escapeHtml(detail.trim())}</em>` : '';
-  return `<span class="badge-yes">SIM</span>${det}`;
-};
-
 const escapeHtml = (str: string): string =>
   (str || '')
     .replace(/&/g, '&amp;')
@@ -32,7 +33,25 @@ const escapeHtml = (str: string): string =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-export function printOrExportAnamnesePdf(record: AnamneseRecord): void {
+const fmtQuestionAnswer = (
+  q: AnamneseQuestionConfig,
+  answers: ReturnType<typeof extractAnswersFromRecord>
+): string => {
+  const val = answers[q.id];
+  if (q.type === 'text') {
+    const txt = val?.text?.trim() || '—';
+    return `<span>${escapeHtml(txt)}</span>`;
+  }
+  const ans = Boolean(val?.answer);
+  if (!ans) return '<span class="badge-no">Não</span>';
+  const det = val?.detail && val.detail.trim() ? ` — <em>${escapeHtml(val.detail.trim())}</em>` : '';
+  return `<span class="badge-yes">SIM</span>${det}`;
+};
+
+export function printOrExportAnamnesePdf(
+  record: AnamneseRecord,
+  template: AnamneseTemplate = DEFAULT_ANAMNESE_TEMPLATE
+): void {
   const win = window.open('', '_blank', 'width=860,height=980');
   if (!win) {
     alert('Permita pop-ups no navegador para exportar/imprimir o PDF da ficha.');
@@ -46,9 +65,29 @@ export function printOrExportAnamnesePdf(record: AnamneseRecord): void {
     timeStyle: 'short',
   });
 
-  const gh = record.generalHealth;
-  const b = record.barberAnswers;
-  const be = record.beautyAnswers;
+  const questions = resolveQuestionsForRecord(record, template);
+  const answers = extractAnswersFromRecord(record);
+
+  const generalQs = questions.filter((q) => q.section === 'general');
+  const barberQs = questions.filter((q) => q.section === 'barber');
+  const beautyQs = questions.filter((q) => q.section === 'beauty');
+
+  const renderSection = (title: string, list: AnamneseQuestionConfig[]) => {
+    if (list.length === 0) return '';
+    return `
+    <div class="section">
+      <h3>${escapeHtml(title)}</h3>
+      ${list
+        .map(
+          (q) =>
+            `<div class="q-row"><span class="q-label">${escapeHtml(q.label)}</span> ${fmtQuestionAnswer(
+              q,
+              answers
+            )}</div>`
+        )
+        .join('')}
+    </div>`;
+  };
 
   const html = `<!doctype html>
 <html lang="pt-PT">
@@ -115,7 +154,7 @@ export function printOrExportAnamnesePdf(record: AnamneseRecord): void {
       border-bottom: 1px dashed #F3F4F6;
     }
     .q-row:last-child { border-bottom: none; }
-    .q-label { font-weight: 600; color: #1F2937; }
+    .q-label { font-weight: 600; color: #1F2937; margin-right: 6px; }
     .badge-yes {
       display: inline-block;
       background: #FEE2E2;
@@ -191,47 +230,9 @@ export function printOrExportAnamnesePdf(record: AnamneseRecord): void {
     <div><strong>Serviço a Realizar:</strong> ${escapeHtml(record.serviceName)}</div>
   </div>
 
-  <div class="section">
-    <h3>2. Saúde Geral</h3>
-    <div class="q-row"><span class="q-label">Alergias a cosméticos, látex, metais ou fragrâncias?</span> ${fmtYesNo(gh.allergies.answer, gh.allergies.detail)}</div>
-    <div class="q-row"><span class="q-label">Doenças de pele (eczema, psoríase, rosácea, acne)?</span> ${fmtYesNo(gh.skinDiseases.answer, gh.skinDiseases.detail)}</div>
-    <div class="q-row"><span class="q-label">Diabetes, hipertensão ou problemas de circulação?</span> ${fmtYesNo(gh.chronicConditions.answer, gh.chronicConditions.detail)}</div>
-    <div class="q-row"><span class="q-label">Medicação atual (ex.: anticoagulantes, isotretinoína)?</span> ${fmtYesNo(gh.currentMedication.answer, gh.currentMedication.detail)}</div>
-    <div class="q-row"><span class="q-label">Cirurgias ou procedimentos recentes?</span> ${fmtYesNo(gh.recentSurgeries.answer, gh.recentSurgeries.detail)}</div>
-    ${
-      isBeauty && gh.pregnantOrBreastfeeding
-        ? `<div class="q-row"><span class="q-label">Grávida ou a amamentar?</span> ${fmtYesNo(gh.pregnantOrBreastfeeding.answer, gh.pregnantOrBreastfeeding.detail)}</div>`
-        : ''
-    }
-  </div>
-
-  ${
-    !isBeauty && b
-      ? `
-  <div class="section">
-    <h3>3. Barbearia</h3>
-    <div class="q-row"><span class="q-label">Pele sensível / irrita com navalha?</span> ${fmtYesNo(b.sensitiveSkinRazor)}</div>
-    <div class="q-row"><span class="q-label">Pelos encravados / foliculite?</span> ${fmtYesNo(b.ingrownHairsFolliculitis)}</div>
-    <div class="q-row"><span class="q-label">Caspa / couro cabeludo sensível?</span> ${fmtYesNo(b.dandruffSensitiveScalp)}</div>
-    <div class="q-row"><span class="q-label">Produtos que usa em casa:</span> ${escapeHtml(b.homeProducts || '—')}</div>
-    <div class="q-row"><span class="q-label">Estilo habitual / última vez que cortou:</span> ${escapeHtml(b.usualStyleLastCut || '—')}</div>
-  </div>`
-      : ''
-  }
-
-  ${
-    isBeauty && be
-      ? `
-  <div class="section">
-    <h3>4. Estética / Head Spa</h3>
-    <div class="q-row"><span class="q-label">Laser, peeling ou tratamento facial recente?</span> ${fmtYesNo(be.recentFacialLaserPeeling.answer, be.recentFacialLaserPeeling.detail)}</div>
-    <div class="q-row"><span class="q-label">Usa ácidos ou retinol?</span> ${fmtYesNo(be.usesAcidsOrRetinol)}</div>
-    <div class="q-row"><span class="q-label">Sensibilidade a óleos essenciais/aromas?</span> ${fmtYesNo(be.essentialOilsSensitivity)}</div>
-    <div class="q-row"><span class="q-label">Problemas de pescoço, costas ou enxaqueca?</span> ${fmtYesNo(be.neckBackMigraineIssues)}</div>
-    <div class="q-row"><span class="q-label">Usa lentes de contacto?</span> ${fmtYesNo(be.usesContactLenses)}</div>
-  </div>`
-      : ''
-  }
+  ${renderSection('2. Saúde Geral', generalQs)}
+  ${!isBeauty ? renderSection('3. Barbearia', barberQs) : ''}
+  ${isBeauty ? renderSection('3. Estética / Head Spa', beautyQs) : ''}
 
   ${
     record.notes
@@ -240,12 +241,19 @@ export function printOrExportAnamnesePdf(record: AnamneseRecord): void {
   }
 
   <div class="consent-box">
-    <div style="font-weight:800;color:#92400E;margin-bottom:6px;">5. Consentimento RGPD (Categoria Especial — Dados de Saúde)</div>
+    <div style="font-weight:800;color:#92400E;margin-bottom:6px;">Consentimento RGPD (Categoria Especial — Dados de Saúde)</div>
     <div style="font-size:12px;color:#374151;">☑ ${escapeHtml(record.consentText)}</div>
     <div class="sig-box">
       <div>
         <div style="font-size:11px;color:#6B7280;">Data e Hora do Consentimento:</div>
         <div style="font-weight:700;">${escapeHtml(consentDate)}</div>
+        ${
+          record.updatedAt
+            ? `<div style="font-size:10.5px;color:#6B7280;margin-top:3px;">Última atualização pelo Gestor: ${escapeHtml(
+                new Date(record.updatedAt).toLocaleString('pt-PT')
+              )}</div>`
+            : ''
+        }
       </div>
       <div style="text-align:center;">
         <img src="${record.signatureDataUrl}" alt="Assinatura do Cliente" class="sig-img" />

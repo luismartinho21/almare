@@ -7,13 +7,22 @@ import {
   Printer,
   Trash2,
   Eye,
+  Pencil,
+  SlidersHorizontal,
   AlertTriangle,
   Scissors,
   Sparkles,
   X,
   ShieldAlert,
 } from 'lucide-react';
-import { AnamneseRecord, AuthSession, SalonBranch } from '../types';
+import {
+  AnamneseRecord,
+  AnamneseTemplate,
+  AuthSession,
+  extractAnswersFromRecord,
+  resolveQuestionsForRecord,
+  SalonBranch,
+} from '../types';
 import {
   exportAnamneseJson,
   printOrExportAnamnesePdf,
@@ -22,51 +31,31 @@ import {
 interface RecordsDashboardProps {
   session: AuthSession;
   records: AnamneseRecord[];
+  template: AnamneseTemplate;
   onNewForm: (branch: SalonBranch) => void;
+  onEditRecord: (record: AnamneseRecord) => void;
+  onOpenTemplateEditor: () => void;
   onDeleteRecord: (id: string) => Promise<void>;
   onLogout: () => void;
 }
 
-const getMedicalAlerts = (r: AnamneseRecord): string[] => {
+const getMedicalAlerts = (
+  r: AnamneseRecord,
+  template: AnamneseTemplate
+): string[] => {
   const alerts: string[] = [];
-  const gh = r.generalHealth;
-  if (gh.allergies?.answer)
-    alerts.push(`Alergias${gh.allergies.detail ? `: ${gh.allergies.detail}` : ''}`);
-  if (gh.skinDiseases?.answer)
-    alerts.push(
-      `Pele${gh.skinDiseases.detail ? `: ${gh.skinDiseases.detail}` : ''}`
-    );
-  if (gh.chronicConditions?.answer)
-    alerts.push(
-      `Saúde/Circulação${
-        gh.chronicConditions.detail ? `: ${gh.chronicConditions.detail}` : ''
-      }`
-    );
-  if (gh.currentMedication?.answer)
-    alerts.push(
-      `Medicação${
-        gh.currentMedication.detail ? `: ${gh.currentMedication.detail}` : ''
-      }`
-    );
-  if (gh.recentSurgeries?.answer) alerts.push('Cirurgia recente');
-  if (gh.pregnantOrBreastfeeding?.answer) alerts.push('Grávida / Amamentar');
+  const questions = resolveQuestionsForRecord(r, template);
+  const answers = extractAnswersFromRecord(r);
 
-  if (r.barberAnswers) {
-    if (r.barberAnswers.sensitiveSkinRazor) alerts.push('Irrita c/ navalha');
-    if (r.barberAnswers.ingrownHairsFolliculitis) alerts.push('Foliculite');
-    if (r.barberAnswers.dandruffSensitiveScalp)
-      alerts.push('Couro cabeludo sensível');
-  }
-
-  if (r.beautyAnswers) {
-    if (r.beautyAnswers.recentFacialLaserPeeling?.answer)
-      alerts.push('Laser/Peeling recente');
-    if (r.beautyAnswers.usesAcidsOrRetinol) alerts.push('Usa Ácidos/Retinol');
-    if (r.beautyAnswers.essentialOilsSensitivity)
-      alerts.push('Sensível a óleos/aromas');
-    if (r.beautyAnswers.neckBackMigraineIssues)
-      alerts.push('Pescoço/Costas/Enxaqueca');
-    if (r.beautyAnswers.usesContactLenses) alerts.push('Lentes de contacto');
+  for (const q of questions) {
+    if (q.type === 'text') continue;
+    const val = answers[q.id];
+    if (val?.answer) {
+      const shortLabel = q.label.replace(/\?.*$/, '').slice(0, 38);
+      alerts.push(
+        val.detail ? `${shortLabel}: ${val.detail}` : shortLabel
+      );
+    }
   }
 
   return alerts;
@@ -75,10 +64,18 @@ const getMedicalAlerts = (r: AnamneseRecord): string[] => {
 export const RecordsDashboard: React.FC<RecordsDashboardProps> = ({
   session,
   records,
+  template,
   onNewForm,
+  onEditRecord,
+  onOpenTemplateEditor,
   onDeleteRecord,
   onLogout,
 }) => {
+  const isManagerOrAdmin =
+    session.role === 'admin' ||
+    session.role === 'gestor_barber' ||
+    session.role === 'gestor_beauty';
+
   const lockedBranch =
     session.role === 'gestor_barber'
       ? 'barber'
@@ -143,6 +140,16 @@ export const RecordsDashboard: React.FC<RecordsDashboardProps> = ({
         </div>
 
         <div className="dash-header-actions">
+          {isManagerOrAdmin && (
+            <button
+              type="button"
+              className="logout-btn"
+              style={{ borderColor: '#D4AF37', color: '#D4AF37' }}
+              onClick={onOpenTemplateEditor}
+            >
+              <SlidersHorizontal size={16} /> Editar Questões
+            </button>
+          )}
           {lockedBranch !== 'beauty' && (
             <button
               type="button"
@@ -221,7 +228,7 @@ export const RecordsDashboard: React.FC<RecordsDashboardProps> = ({
           </div>
         ) : (
           filteredRecords.map((rec) => {
-            const alerts = getMedicalAlerts(rec);
+            const alerts = getMedicalAlerts(rec, template);
             const datePt = new Date(rec.consentAt).toLocaleString('pt-PT', {
               day: '2-digit',
               month: '2-digit',
@@ -281,11 +288,22 @@ export const RecordsDashboard: React.FC<RecordsDashboardProps> = ({
                   >
                     <Eye size={16} /> Ver
                   </button>
+                  {isManagerOrAdmin && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ borderColor: 'rgba(212,175,55,0.45)', color: '#D4AF37' }}
+                      title="Editar Ficha (Gestor)"
+                      onClick={() => onEditRecord(rec)}
+                    >
+                      <Pencil size={15} /> Editar
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="icon-btn"
                     title="Exportar / Imprimir PDF"
-                    onClick={() => printOrExportAnamnesePdf(rec)}
+                    onClick={() => printOrExportAnamnesePdf(rec, template)}
                   >
                     <Printer size={16} /> PDF
                   </button>
@@ -313,331 +331,181 @@ export const RecordsDashboard: React.FC<RecordsDashboardProps> = ({
       </div>
 
       {/* Modal: Detalhe Completo da Ficha + Assinatura */}
-      {selectedRecord && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setSelectedRecord(null)}
-        >
+      {selectedRecord && (() => {
+        const recQuestions = resolveQuestionsForRecord(selectedRecord, template);
+        const recAnswers = extractAnswersFromRecord(selectedRecord);
+        const generalQs = recQuestions.filter((q) => q.section === 'general');
+        const specQs = recQuestions.filter((q) =>
+          selectedRecord.branch === 'beauty'
+            ? q.section === 'beauty'
+            : q.section === 'barber'
+        );
+
+        const renderAnswersList = (list: typeof recQuestions) => (
+          <ul className="detail-list">
+            {list.map((q) => {
+              const v = recAnswers[q.id];
+              if (q.type === 'text') {
+                return (
+                  <li key={q.id}>
+                    <span>{q.label}:</span>
+                    <strong>{v?.text?.trim() || '—'}</strong>
+                  </li>
+                );
+              }
+              const ans = Boolean(v?.answer);
+              return (
+                <li key={q.id}>
+                  <span>{q.label}</span>
+                  <strong className={ans ? 'txt-yes' : 'txt-no'}>
+                    {ans
+                      ? v?.detail
+                        ? `SIM (${v.detail})`
+                        : 'SIM'
+                      : 'Não'}
+                  </strong>
+                </li>
+              );
+            })}
+          </ul>
+        );
+
+        return (
           <div
-            className="detail-modal"
-            onClick={(e) => e.stopPropagation()}
+            className="modal-backdrop"
+            onClick={() => setSelectedRecord(null)}
           >
-            <div className="detail-modal-header">
-              <div>
-                <span className="eyebrow">
-                  {selectedRecord.id} •{' '}
-                  {selectedRecord.branch === 'beauty'
-                    ? 'ESTÉTICA / HEAD SPA'
-                    : 'BARBEARIA'}
-                </span>
-                <h2>{selectedRecord.clientName}</h2>
-                <p>
-                  📞 {selectedRecord.clientPhone} • Atendido por{' '}
-                  <strong>{selectedRecord.staffName}</strong> (
-                  {selectedRecord.serviceName})
-                </p>
+            <div
+              className="detail-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="detail-modal-header">
+                <div>
+                  <span className="eyebrow">
+                    {selectedRecord.id} •{' '}
+                    {selectedRecord.branch === 'beauty'
+                      ? 'ESTÉTICA / HEAD SPA'
+                      : 'BARBEARIA'}
+                  </span>
+                  <h2>{selectedRecord.clientName}</h2>
+                  <p>
+                    📞 {selectedRecord.clientPhone} • Atendido por{' '}
+                    <strong>{selectedRecord.staffName}</strong> (
+                    {selectedRecord.serviceName})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="close-x-btn"
+                  onClick={() => setSelectedRecord(null)}
+                >
+                  <X size={20} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="close-x-btn"
-                onClick={() => setSelectedRecord(null)}
-              >
-                <X size={20} />
-              </button>
-            </div>
 
-            <div className="detail-modal-body">
-              <h4>2. Saúde Geral</h4>
-              <ul className="detail-list">
-                <li>
-                  <span>Alergias a cosméticos, látex, metais ou fragrâncias:</span>{' '}
-                  <strong
-                    className={
-                      selectedRecord.generalHealth.allergies.answer
-                        ? 'txt-yes'
-                        : 'txt-no'
-                    }
-                  >
-                    {selectedRecord.generalHealth.allergies.answer
-                      ? `SIM (${selectedRecord.generalHealth.allergies.detail || 'sem detalhe'})`
-                      : 'Não'}
-                  </strong>
-                </li>
-                <li>
-                  <span>Doenças de pele (eczema, psoríase, rosácea, acne):</span>{' '}
-                  <strong
-                    className={
-                      selectedRecord.generalHealth.skinDiseases.answer
-                        ? 'txt-yes'
-                        : 'txt-no'
-                    }
-                  >
-                    {selectedRecord.generalHealth.skinDiseases.answer
-                      ? `SIM (${selectedRecord.generalHealth.skinDiseases.detail || 'sem detalhe'})`
-                      : 'Não'}
-                  </strong>
-                </li>
-                <li>
-                  <span>Diabetes, hipertensão ou problemas de circulação:</span>{' '}
-                  <strong
-                    className={
-                      selectedRecord.generalHealth.chronicConditions.answer
-                        ? 'txt-yes'
-                        : 'txt-no'
-                    }
-                  >
-                    {selectedRecord.generalHealth.chronicConditions.answer
-                      ? `SIM (${selectedRecord.generalHealth.chronicConditions.detail || 'sem detalhe'})`
-                      : 'Não'}
-                  </strong>
-                </li>
-                <li>
-                  <span>Medicação atual (anticoagulantes, isotretinoína):</span>{' '}
-                  <strong
-                    className={
-                      selectedRecord.generalHealth.currentMedication.answer
-                        ? 'txt-yes'
-                        : 'txt-no'
-                    }
-                  >
-                    {selectedRecord.generalHealth.currentMedication.answer
-                      ? `SIM (${selectedRecord.generalHealth.currentMedication.detail || 'sem detalhe'})`
-                      : 'Não'}
-                  </strong>
-                </li>
-                <li>
-                  <span>Cirurgias ou procedimentos recentes:</span>{' '}
-                  <strong
-                    className={
-                      selectedRecord.generalHealth.recentSurgeries.answer
-                        ? 'txt-yes'
-                        : 'txt-no'
-                    }
-                  >
-                    {selectedRecord.generalHealth.recentSurgeries.answer
-                      ? `SIM (${selectedRecord.generalHealth.recentSurgeries.detail || 'sem detalhe'})`
-                      : 'Não'}
-                  </strong>
-                </li>
-                {selectedRecord.branch === 'beauty' &&
-                  selectedRecord.generalHealth.pregnantOrBreastfeeding && (
-                    <li>
-                      <span>Grávida ou a amamentar:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.generalHealth.pregnantOrBreastfeeding
-                            .answer
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.generalHealth.pregnantOrBreastfeeding
-                          .answer
-                          ? `SIM (${selectedRecord.generalHealth.pregnantOrBreastfeeding.detail || 'sem detalhe'})`
-                          : 'Não'}
-                      </strong>
-                    </li>
-                  )}
-              </ul>
+              <div className="detail-modal-body">
+                {generalQs.length > 0 && (
+                  <>
+                    <h4>2. Saúde Geral</h4>
+                    {renderAnswersList(generalQs)}
+                  </>
+                )}
 
-              {selectedRecord.barberAnswers && (
-                <>
-                  <h4>3. Barbearia</h4>
-                  <ul className="detail-list">
-                    <li>
-                      <span>Pele sensível / irrita com navalha:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.barberAnswers.sensitiveSkinRazor
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.barberAnswers.sensitiveSkinRazor
-                          ? 'SIM'
-                          : 'Não'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Pelos encravados / foliculite:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.barberAnswers.ingrownHairsFolliculitis
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.barberAnswers.ingrownHairsFolliculitis
-                          ? 'SIM'
-                          : 'Não'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Caspa / couro cabeludo sensível:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.barberAnswers.dandruffSensitiveScalp
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.barberAnswers.dandruffSensitiveScalp
-                          ? 'SIM'
-                          : 'Não'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Produtos que usa em casa:</span>{' '}
-                      <strong>
-                        {selectedRecord.barberAnswers.homeProducts || '—'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Estilo habitual / última vez que cortou:</span>{' '}
-                      <strong>
-                        {selectedRecord.barberAnswers.usualStyleLastCut || '—'}
-                      </strong>
-                    </li>
-                  </ul>
-                </>
-              )}
+                {specQs.length > 0 && (
+                  <>
+                    <h4>
+                      {selectedRecord.branch === 'beauty'
+                        ? '3. Estética / Head Spa'
+                        : '3. Barbearia'}
+                    </h4>
+                    {renderAnswersList(specQs)}
+                  </>
+                )}
 
-              {selectedRecord.beautyAnswers && (
-                <>
-                  <h4>4. Estética / Head Spa</h4>
-                  <ul className="detail-list">
-                    <li>
-                      <span>Laser, peeling ou tratamento facial recente:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.beautyAnswers.recentFacialLaserPeeling
-                            .answer
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.beautyAnswers.recentFacialLaserPeeling
-                          .answer
-                          ? `SIM (${selectedRecord.beautyAnswers.recentFacialLaserPeeling.detail || 'sem detalhe'})`
-                          : 'Não'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Usa ácidos ou retinol:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.beautyAnswers.usesAcidsOrRetinol
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.beautyAnswers.usesAcidsOrRetinol
-                          ? 'SIM'
-                          : 'Não'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Sensibilidade a óleos essenciais/aromas:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.beautyAnswers.essentialOilsSensitivity
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.beautyAnswers.essentialOilsSensitivity
-                          ? 'SIM'
-                          : 'Não'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Problemas de pescoço, costas ou enxaqueca:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.beautyAnswers.neckBackMigraineIssues
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.beautyAnswers.neckBackMigraineIssues
-                          ? 'SIM'
-                          : 'Não'}
-                      </strong>
-                    </li>
-                    <li>
-                      <span>Usa lentes de contacto:</span>{' '}
-                      <strong
-                        className={
-                          selectedRecord.beautyAnswers.usesContactLenses
-                            ? 'txt-yes'
-                            : 'txt-no'
-                        }
-                      >
-                        {selectedRecord.beautyAnswers.usesContactLenses
-                          ? 'SIM'
-                          : 'Não'}
-                      </strong>
-                    </li>
-                  </ul>
-                </>
-              )}
+                {selectedRecord.notes && (
+                  <>
+                    <h4>Observações</h4>
+                    <p className="detail-notes">{selectedRecord.notes}</p>
+                  </>
+                )}
 
-              {selectedRecord.notes && (
-                <>
-                  <h4>Observações</h4>
-                  <p className="detail-notes">{selectedRecord.notes}</p>
-                </>
-              )}
-
-              <h4>5. Consentimento RGPD &amp; Assinatura</h4>
-              <div className="detail-consent-box">
-                <p>☑ {selectedRecord.consentText}</p>
-                <div className="detail-sig-row">
-                  <div>
-                    <small>Assinado digitalmente em:</small>
+                <h4>Consentimento RGPD &amp; Assinatura</h4>
+                <div className="detail-consent-box">
+                  <p>☑ {selectedRecord.consentText}</p>
+                  <div className="detail-sig-row">
                     <div>
-                      <strong>
-                        {new Date(selectedRecord.consentAt).toLocaleString(
-                          'pt-PT'
-                        )}
-                      </strong>
+                      <small>Assinado digitalmente em:</small>
+                      <div>
+                        <strong>
+                          {new Date(selectedRecord.consentAt).toLocaleString(
+                            'pt-PT'
+                          )}
+                        </strong>
+                      </div>
+                      {selectedRecord.updatedAt && (
+                        <div style={{ fontSize: 11, color: '#9CA3AF', marginTop: 4 }}>
+                          Editada em{' '}
+                          {new Date(selectedRecord.updatedAt).toLocaleString(
+                            'pt-PT'
+                          )}
+                          {selectedRecord.updatedBy
+                            ? ` por ${selectedRecord.updatedBy}`
+                            : ''}
+                        </div>
+                      )}
                     </div>
+                    <img
+                      src={selectedRecord.signatureDataUrl}
+                      alt="Assinatura digital do cliente"
+                      className="detail-sig-img"
+                    />
                   </div>
-                  <img
-                    src={selectedRecord.signatureDataUrl}
-                    alt="Assinatura digital do cliente"
-                    className="detail-sig-img"
-                  />
                 </div>
               </div>
-            </div>
 
-            <div className="detail-modal-footer">
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => printOrExportAnamnesePdf(selectedRecord)}
-              >
-                <Printer size={16} /> Imprimir / Guardar PDF
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => exportAnamneseJson(selectedRecord)}
-              >
-                <FileDown size={16} /> Exportar JSON (RGPD)
-              </button>
-              <button
-                type="button"
-                className="icon-btn danger"
-                onClick={() => setConfirmDeleteItem(selectedRecord)}
-              >
-                <Trash2 size={16} /> Apagar a Pedido do Cliente
-              </button>
+              <div className="detail-modal-footer">
+                {isManagerOrAdmin && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ borderColor: '#D4AF37', color: '#D4AF37' }}
+                    onClick={() => {
+                      const target = selectedRecord;
+                      setSelectedRecord(null);
+                      onEditRecord(target);
+                    }}
+                  >
+                    <Pencil size={15} /> Editar Ficha
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() =>
+                    printOrExportAnamnesePdf(selectedRecord, template)
+                  }
+                >
+                  <Printer size={16} /> Imprimir / Guardar PDF
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => exportAnamneseJson(selectedRecord)}
+                >
+                  <FileDown size={16} /> Exportar JSON (RGPD)
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn danger"
+                  onClick={() => setConfirmDeleteItem(selectedRecord)}
+                >
+                  <Trash2 size={16} /> Apagar a Pedido do Cliente
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal: Confirmação de Eliminação Definitiva RGPD */}
       {confirmDeleteItem && (

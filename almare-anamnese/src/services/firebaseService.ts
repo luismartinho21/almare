@@ -12,8 +12,10 @@ import {
 } from 'firebase/firestore';
 import {
   AnamneseRecord,
+  AnamneseTemplate,
   AppointmentItem,
   AuthSession,
+  DEFAULT_ANAMNESE_TEMPLATE,
   ServiceItem,
   StaffMember,
   StaffRole,
@@ -194,6 +196,38 @@ export function subscribeToAnamneses(
       onError?.(err.message || 'Erro ao sincronizar fichas de anamnese.');
     }
   );
+}
+
+export function subscribeToAnamneseTemplate(
+  onData: (template: AnamneseTemplate) => void
+): Unsubscribe {
+  const ref = doc(db, 'settings', 'anamneseTemplate');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as AnamneseTemplate;
+        if (Array.isArray(data?.questions) && data.questions.length > 0) {
+          onData({
+            questions: data.questions,
+            consentText: data.consentText || DEFAULT_ANAMNESE_TEMPLATE.consentText,
+            updatedAt: data.updatedAt || new Date().toISOString(),
+            updatedBy: data.updatedBy,
+          });
+          return;
+        }
+      }
+      onData(DEFAULT_ANAMNESE_TEMPLATE);
+    },
+    () => {
+      onData(DEFAULT_ANAMNESE_TEMPLATE);
+    }
+  );
+}
+
+export async function saveAnamneseTemplate(template: AnamneseTemplate): Promise<void> {
+  const ref = doc(db, 'settings', 'anamneseTemplate');
+  await setDoc(ref, sanitize(template));
 }
 
 export async function saveAnamneseRecord(record: AnamneseRecord): Promise<void> {

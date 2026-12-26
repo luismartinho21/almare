@@ -7,18 +7,21 @@ import {
   HeartPulse,
   ShieldCheck,
   CalendarClock,
+  RefreshCw,
 } from 'lucide-react';
 import {
+  AnamneseQuestionConfig,
   AnamneseRecord,
+  AnamneseTemplate,
   AppointmentItem,
   BarberAnamneseSection,
   BeautyAnamneseSection,
+  DynamicAnswerValue,
+  extractAnswersFromRecord,
   GeneralHealthSection,
-  RGPD_CONSENT_TEXT,
   SalonBranch,
   ServiceItem,
   StaffMember,
-  YesNoDetail,
 } from '../types';
 import { SignaturePad } from './SignaturePad';
 
@@ -28,8 +31,12 @@ interface AnamneseFormViewProps {
   staffList: StaffMember[];
   servicesList: ServiceItem[];
   appointments: AppointmentItem[];
+  template: AnamneseTemplate;
+  editingRecord?: AnamneseRecord | null;
+  editorDisplayName?: string;
   createdByRole: string;
   onSubmitRecord: (record: AnamneseRecord) => Promise<void>;
+  onCancelEdit?: () => void;
   onRequestExitWithPin: () => void;
 }
 
@@ -95,67 +102,90 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
   staffList,
   servicesList,
   appointments,
+  template,
+  editingRecord = null,
+  editorDisplayName = '',
   createdByRole,
   onSubmitRecord,
+  onCancelEdit,
   onRequestExitWithPin,
 }) => {
-  const [branch, setBranch] = useState<SalonBranch>(initialBranch);
+  const isEditing = Boolean(editingRecord);
+
+  const [branch, setBranch] = useState<SalonBranch>(
+    editingRecord ? editingRecord.branch : initialBranch
+  );
   const [clientModeLocked, setClientModeLocked] = useState(false);
 
-  // 1. Identificação & Serviço de Hoje
-  const [clientName, setClientName] = useState('');
-  const [clientPhone, setClientPhone] = useState('');
-  const [staffName, setStaffName] = useState(defaultStaffName);
-  const [serviceName, setServiceName] = useState('');
-  const [selectedAppointmentId, setSelectedAppointmentId] = useState('');
+  // 1. Identificação & Serviço
+  const [clientName, setClientName] = useState(editingRecord?.clientName || '');
+  const [clientPhone, setClientPhone] = useState(editingRecord?.clientPhone || '');
+  const [staffName, setStaffName] = useState(
+    editingRecord?.staffName || defaultStaffName
+  );
+  const [serviceName, setServiceName] = useState(editingRecord?.serviceName || '');
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState(
+    editingRecord?.appointmentId || ''
+  );
 
-  // 2. Saúde Geral (Sim/Não + detalhe se Sim)
-  const [allergies, setAllergies] = useState<YesNoDetail>({ answer: false, detail: '' });
-  const [skinDiseases, setSkinDiseases] = useState<YesNoDetail>({ answer: false, detail: '' });
-  const [chronicConditions, setChronicConditions] = useState<YesNoDetail>({
-    answer: false,
-    detail: '',
-  });
-  const [currentMedication, setCurrentMedication] = useState<YesNoDetail>({
-    answer: false,
-    detail: '',
-  });
-  const [recentSurgeries, setRecentSurgeries] = useState<YesNoDetail>({
-    answer: false,
-    detail: '',
-  });
-  const [pregnantOrBreastfeeding, setPregnantOrBreastfeeding] = useState<YesNoDetail>({
-    answer: false,
-    detail: '',
-  });
+  // Respostas unificadas por ID de questão
+  const [answersMap, setAnswersMap] = useState<Record<string, DynamicAnswerValue>>(
+    () => (editingRecord ? extractAnswersFromRecord(editingRecord) : {})
+  );
 
-  // 3. Barbearia
-  const [sensitiveSkinRazor, setSensitiveSkinRazor] = useState(false);
-  const [ingrownHairsFolliculitis, setIngrownHairsFolliculitis] = useState(false);
-  const [dandruffSensitiveScalp, setDandruffSensitiveScalp] = useState(false);
-  const [homeProducts, setHomeProducts] = useState('');
-  const [usualStyleLastCut, setUsualStyleLastCut] = useState('');
-
-  // 4. Estética / Head Spa
-  const [recentFacialLaserPeeling, setRecentFacialLaserPeeling] = useState<YesNoDetail>({
-    answer: false,
-    detail: '',
-  });
-  const [usesAcidsOrRetinol, setUsesAcidsOrRetinol] = useState(false);
-  const [essentialOilsSensitivity, setEssentialOilsSensitivity] = useState(false);
-  const [neckBackMigraineIssues, setNeckBackMigraineIssues] = useState(false);
-  const [usesContactLenses, setUsesContactLenses] = useState(false);
-
-  // Notas & 5. Consentimento RGPD
-  const [notes, setNotes] = useState('');
-  const [consentAccepted, setConsentAccepted] = useState(false);
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [notes, setNotes] = useState(editingRecord?.notes || '');
+  const [consentAccepted, setConsentAccepted] = useState<boolean>(
+    editingRecord ? Boolean(editingRecord.consentAccepted) : false
+  );
+  const [replaceSignature, setReplaceSignature] = useState<boolean>(false);
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(
+    editingRecord?.signatureDataUrl || null
+  );
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submittedDone, setSubmittedDone] = useState(false);
 
   const isBeauty = branch === 'beauty';
+
+  // Questões ativas para esta ficha (se estiver a editar uma ficha existente, junta o snapshot dela + novas questões ativas)
+  const activeQuestions = useMemo<AnamneseQuestionConfig[]>(() => {
+    const baseList =
+      editingRecord?.questionSnapshot && editingRecord.questionSnapshot.length > 0
+        ? [
+            ...editingRecord.questionSnapshot,
+            ...template.questions.filter(
+              (tq) =>
+                tq.enabled &&
+                !editingRecord.questionSnapshot!.some((sq) => sq.id === tq.id)
+            ),
+          ]
+        : template.questions;
+
+    return baseList.filter(
+      (q) => q.enabled !== false && (q.scope === 'both' || q.scope === branch)
+    );
+  }, [editingRecord, template.questions, branch]);
+
+  const generalQuestions = useMemo(
+    () => activeQuestions.filter((q) => q.section === 'general'),
+    [activeQuestions]
+  );
+
+  const branchSpecificQuestions = useMemo(
+    () =>
+      activeQuestions.filter((q) =>
+        isBeauty ? q.section === 'beauty' : q.section === 'barber'
+      ),
+    [activeQuestions, isBeauty]
+  );
+
+  const setAnswerField = (qId: string, patch: Partial<DynamicAnswerValue>) => {
+    setAnswersMap((prev) => ({
+      ...prev,
+      [qId]: { ...(prev[qId] || {}), ...patch },
+    }));
+  };
 
   const branchStaff = useMemo(
     () => staffList.filter((s) => s.branch === branch && s.status !== 'inactive'),
@@ -194,12 +224,48 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
   };
 
   const todayDisplay = useMemo(() => {
-    return new Date().toLocaleDateString('pt-PT', {
+    const d = editingRecord?.consentAt ? new Date(editingRecord.consentAt) : new Date();
+    return d.toLocaleDateString('pt-PT', {
       day: '2-digit',
       month: 'long',
       year: 'numeric',
     });
-  }, []);
+  }, [editingRecord]);
+
+  const activeConsentText =
+    (isEditing ? editingRecord?.consentText : template.consentText) ||
+    template.consentText;
+
+  const renderQuestionBlock = (q: AnamneseQuestionConfig) => {
+    const val = answersMap[q.id] || {};
+    if (q.type === 'text') {
+      return (
+        <div key={q.id} className="field" style={{ marginTop: 6 }}>
+          <label>{q.label}</label>
+          <textarea
+            className="form-input"
+            rows={2}
+            placeholder={q.detailPlaceholder || 'Escreva aqui (opcional)...'}
+            value={val.text || ''}
+            onChange={(e) => setAnswerField(q.id, { text: e.target.value })}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <YesNoQuestion
+        key={q.id}
+        label={q.label}
+        value={Boolean(val.answer)}
+        onChange={(ans) => setAnswerField(q.id, { answer: ans })}
+        withDetail={q.type === 'yes_no_detail'}
+        detailPlaceholder={q.detailPlaceholder || 'Especifique por favor...'}
+        detailValue={val.detail || ''}
+        onDetailChange={(det) => setAnswerField(q.id, { detail: det })}
+      />
+    );
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,11 +284,11 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
       return;
     }
     if (!serviceName.trim()) {
-      setErrorMsg('Selecione ou indique o Serviço a realizar hoje.');
+      setErrorMsg('Selecione ou indique o Serviço a realizar.');
       return;
     }
     if (!consentAccepted) {
-      setErrorMsg('É obrigatório aceitar a caixa de Consentimento RGPD antes de assinar.');
+      setErrorMsg('É obrigatório aceitar a caixa de Consentimento RGPD.');
       return;
     }
     if (!signatureDataUrl) {
@@ -231,73 +297,61 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
     }
 
     const nowIso = new Date().toISOString();
-    const recordId = `ANM-${Date.now().toString(36).toUpperCase()}`;
+    const recordId = editingRecord
+      ? editingRecord.id
+      : `ANM-${Date.now().toString(36).toUpperCase()}`;
 
+    const yn = (id: string) => {
+      const item = answersMap[id];
+      const ans = Boolean(item?.answer);
+      const det = item?.detail?.trim();
+      return { answer: ans, ...(ans && det ? { detail: det } : {}) };
+    };
+
+    // Mantém retrocompatibilidade nos campos estruturados + grava todas as respostas em customAnswers
     const generalHealth: GeneralHealthSection = {
-      allergies: {
-        answer: allergies.answer,
-        ...(allergies.answer && allergies.detail ? { detail: allergies.detail.trim() } : {}),
-      },
-      skinDiseases: {
-        answer: skinDiseases.answer,
-        ...(skinDiseases.answer && skinDiseases.detail
-          ? { detail: skinDiseases.detail.trim() }
-          : {}),
-      },
-      chronicConditions: {
-        answer: chronicConditions.answer,
-        ...(chronicConditions.answer && chronicConditions.detail
-          ? { detail: chronicConditions.detail.trim() }
-          : {}),
-      },
-      currentMedication: {
-        answer: currentMedication.answer,
-        ...(currentMedication.answer && currentMedication.detail
-          ? { detail: currentMedication.detail.trim() }
-          : {}),
-      },
-      recentSurgeries: {
-        answer: recentSurgeries.answer,
-        ...(recentSurgeries.answer && recentSurgeries.detail
-          ? { detail: recentSurgeries.detail.trim() }
-          : {}),
-      },
-      ...(isBeauty
-        ? {
-            pregnantOrBreastfeeding: {
-              answer: pregnantOrBreastfeeding.answer,
-              ...(pregnantOrBreastfeeding.answer && pregnantOrBreastfeeding.detail
-                ? { detail: pregnantOrBreastfeeding.detail.trim() }
-                : {}),
-            },
-          }
-        : {}),
+      allergies: yn('gh_allergies'),
+      skinDiseases: yn('gh_skin_diseases'),
+      chronicConditions: yn('gh_chronic'),
+      currentMedication: yn('gh_medication'),
+      recentSurgeries: yn('gh_surgeries'),
+      ...(isBeauty ? { pregnantOrBreastfeeding: yn('gh_pregnant') } : {}),
     };
 
     const barberAnswers: BarberAnamneseSection | undefined = !isBeauty
       ? {
-          sensitiveSkinRazor,
-          ingrownHairsFolliculitis,
-          dandruffSensitiveScalp,
-          homeProducts: homeProducts.trim(),
-          usualStyleLastCut: usualStyleLastCut.trim(),
+          sensitiveSkinRazor: Boolean(answersMap.b_razor?.answer),
+          ingrownHairsFolliculitis: Boolean(answersMap.b_folliculitis?.answer),
+          dandruffSensitiveScalp: Boolean(answersMap.b_scalp?.answer),
+          homeProducts: (answersMap.b_products?.text || '').trim(),
+          usualStyleLastCut: (answersMap.b_style?.text || '').trim(),
         }
       : undefined;
 
     const beautyAnswers: BeautyAnamneseSection | undefined = isBeauty
       ? {
-          recentFacialLaserPeeling: {
-            answer: recentFacialLaserPeeling.answer,
-            ...(recentFacialLaserPeeling.answer && recentFacialLaserPeeling.detail
-              ? { detail: recentFacialLaserPeeling.detail.trim() }
-              : {}),
-          },
-          usesAcidsOrRetinol,
-          essentialOilsSensitivity,
-          neckBackMigraineIssues,
-          usesContactLenses,
+          recentFacialLaserPeeling: yn('be_laser'),
+          usesAcidsOrRetinol: Boolean(answersMap.be_acids?.answer),
+          essentialOilsSensitivity: Boolean(answersMap.be_oils?.answer),
+          neckBackMigraineIssues: Boolean(answersMap.be_neck?.answer),
+          usesContactLenses: Boolean(answersMap.be_lenses?.answer),
         }
       : undefined;
+
+    const cleanedCustomAnswers: Record<string, DynamicAnswerValue> = {};
+    activeQuestions.forEach((q) => {
+      const v = answersMap[q.id];
+      if (q.type === 'text') {
+        cleanedCustomAnswers[q.id] = { text: (v?.text || '').trim() };
+      } else {
+        const ans = Boolean(v?.answer);
+        const det = v?.detail?.trim();
+        cleanedCustomAnswers[q.id] = {
+          answer: ans,
+          ...(ans && det ? { detail: det } : {}),
+        };
+      }
+    });
 
     const matchedStaff = branchStaff.find((s) => s.name === staffName.trim());
 
@@ -313,18 +367,31 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
       generalHealth,
       ...(barberAnswers ? { barberAnswers } : {}),
       ...(beautyAnswers ? { beautyAnswers } : {}),
+      customAnswers: cleanedCustomAnswers,
+      questionSnapshot: activeQuestions,
       ...(notes.trim() ? { notes: notes.trim() } : {}),
       consentAccepted: true,
-      consentText: RGPD_CONSENT_TEXT,
-      consentAt: nowIso,
+      consentText: activeConsentText,
+      consentAt:
+        editingRecord && !replaceSignature ? editingRecord.consentAt : nowIso,
       signatureDataUrl,
-      createdAt: nowIso,
-      createdByRole,
+      createdAt: editingRecord ? editingRecord.createdAt : nowIso,
+      ...(editingRecord
+        ? {
+            updatedAt: nowIso,
+            updatedBy: editorDisplayName || createdByRole,
+          }
+        : {}),
+      createdByRole: editingRecord?.createdByRole || createdByRole,
     };
 
     setSaving(true);
     try {
       await onSubmitRecord(record);
+      if (isEditing && onCancelEdit) {
+        onCancelEdit();
+        return;
+      }
       setSubmittedDone(true);
     } catch (err: unknown) {
       setErrorMsg(
@@ -370,12 +437,25 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
         <div>
           <span className="eyebrow">
             ALMARE • {isBeauty ? 'ESTÉTICA & HEAD SPA' : 'BARBEARIA'}
+            {isEditing ? ` • EDIÇÃO (${editingRecord?.id})` : ''}
           </span>
-          <h1 className="form-main-title">Ficha de Anamnese &amp; Autorização</h1>
+          <h1 className="form-main-title">
+            {isEditing
+              ? `Editar Ficha de ${editingRecord?.clientName}`
+              : 'Ficha de Anamnese & Autorização'}
+          </h1>
         </div>
 
         <div className="topbar-actions">
-          {!clientModeLocked ? (
+          {isEditing && onCancelEdit ? (
+            <button
+              type="button"
+              className="back-list-btn"
+              onClick={onCancelEdit}
+            >
+              ← Cancelar Edição
+            </button>
+          ) : !clientModeLocked ? (
             <>
               <button
                 type="button"
@@ -426,7 +506,7 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
               </button>
             </div>
 
-            {recentAppointments.length > 0 && (
+            {!isEditing && recentAppointments.length > 0 && (
               <div className="quick-appt-picker">
                 <label className="mini-label">
                   <CalendarClock size={14} /> Preencher rápido a partir de marcação na agenda:
@@ -453,8 +533,8 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
           <div className="section-header">
             <span className="section-num">1</span>
             <div>
-              <h2>Identificação &amp; Serviço de Hoje</h2>
-              <p>Dados do cliente, profissional responsável e serviço a realizar</p>
+              <h2>Identificação &amp; Serviço</h2>
+              <p>Dados do cliente, profissional responsável e serviço</p>
             </div>
           </div>
 
@@ -535,192 +615,46 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
           </div>
         </section>
 
-        {/* 2. SAÚDE GERAL */}
-        <section className="form-section">
-          <div className="section-header">
-            <span className="section-num">2</span>
-            <div>
-              <h2>
-                <HeartPulse size={18} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
-                Saúde Geral
-              </h2>
-              <p>Responda Sim ou Não (se responder Sim, indique qual por favor)</p>
-            </div>
-          </div>
-
-          <div className="questions-list">
-            <YesNoQuestion
-              label="Alergias a cosméticos, látex, metais ou fragrâncias?"
-              value={allergies.answer}
-              onChange={(ans) => setAllergies((p) => ({ ...p, answer: ans }))}
-              withDetail
-              detailPlaceholder="Quais alergias?"
-              detailValue={allergies.detail}
-              onDetailChange={(det) => setAllergies((p) => ({ ...p, detail: det }))}
-            />
-
-            <YesNoQuestion
-              label="Doenças de pele: eczema, psoríase, rosácea, acne?"
-              value={skinDiseases.answer}
-              onChange={(ans) => setSkinDiseases((p) => ({ ...p, answer: ans }))}
-              withDetail
-              detailPlaceholder="Qual condição ou zona?"
-              detailValue={skinDiseases.detail}
-              onDetailChange={(det) => setSkinDiseases((p) => ({ ...p, detail: det }))}
-            />
-
-            <YesNoQuestion
-              label="Diabetes, hipertensão ou problemas de circulação?"
-              value={chronicConditions.answer}
-              onChange={(ans) => setChronicConditions((p) => ({ ...p, answer: ans }))}
-              withDetail
-              detailPlaceholder="Indique qual condição..."
-              detailValue={chronicConditions.detail}
-              onDetailChange={(det) => setChronicConditions((p) => ({ ...p, detail: det }))}
-            />
-
-            <YesNoQuestion
-              label="Medicação atual? (ex.: anticoagulantes, isotretinoína)"
-              value={currentMedication.answer}
-              onChange={(ans) => setCurrentMedication((p) => ({ ...p, answer: ans }))}
-              withDetail
-              detailPlaceholder="Qual medicação?"
-              detailValue={currentMedication.detail}
-              onDetailChange={(det) => setCurrentMedication((p) => ({ ...p, detail: det }))}
-            />
-
-            <YesNoQuestion
-              label="Cirurgias ou procedimentos recentes?"
-              value={recentSurgeries.answer}
-              onChange={(ans) => setRecentSurgeries((p) => ({ ...p, answer: ans }))}
-              withDetail
-              detailPlaceholder="Qual procedimento e há quanto tempo?"
-              detailValue={recentSurgeries.detail}
-              onDetailChange={(det) => setRecentSurgeries((p) => ({ ...p, detail: det }))}
-            />
-
-            {isBeauty && (
-              <YesNoQuestion
-                label="Grávida ou a amamentar?"
-                value={pregnantOrBreastfeeding.answer}
-                onChange={(ans) =>
-                  setPregnantOrBreastfeeding((p) => ({ ...p, answer: ans }))
-                }
-                withDetail
-                detailPlaceholder="Semanas de gestação / detalhe (opcional)"
-                detailValue={pregnantOrBreastfeeding.detail}
-                onDetailChange={(det) =>
-                  setPregnantOrBreastfeeding((p) => ({ ...p, detail: det }))
-                }
-              />
-            )}
-          </div>
-        </section>
-
-        {/* 3. BARBEARIA (Apenas em Barber) */}
-        {!isBeauty && (
+        {/* 2. SAÚDE GERAL (Dinâmico a partir do modelo editável do Gestor) */}
+        {generalQuestions.length > 0 && (
           <section className="form-section">
             <div className="section-header">
-              <span className="section-num">3</span>
+              <span className="section-num">2</span>
               <div>
-                <h2>Barbearia</h2>
-                <p>Cuidados específicos de pele, barba e couro cabeludo</p>
+                <h2>
+                  <HeartPulse
+                    size={18}
+                    style={{ verticalAlign: 'text-bottom', marginRight: 6 }}
+                  />
+                  Saúde Geral
+                </h2>
+                <p>Responda Sim ou Não (se responder Sim, indique qual por favor)</p>
               </div>
             </div>
 
             <div className="questions-list">
-              <YesNoQuestion
-                label="Pele sensível / irrita com navalha?"
-                value={sensitiveSkinRazor}
-                onChange={setSensitiveSkinRazor}
-              />
-              <YesNoQuestion
-                label="Pelos encravados / foliculite?"
-                value={ingrownHairsFolliculitis}
-                onChange={setIngrownHairsFolliculitis}
-              />
-              <YesNoQuestion
-                label="Caspa / couro cabeludo sensível?"
-                value={dandruffSensitiveScalp}
-                onChange={setDandruffSensitiveScalp}
-              />
-            </div>
-
-            <div className="grid-2" style={{ marginTop: 14 }}>
-              <div className="field">
-                <label>Produtos que usa em casa (opcional)</label>
-                <textarea
-                  className="form-input"
-                  rows={2}
-                  placeholder="Ex: Champô antiqueda, óleo de barba, cera mate..."
-                  value={homeProducts}
-                  onChange={(e) => setHomeProducts(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label>Estilo habitual / última vez que cortou (opcional)</label>
-                <textarea
-                  className="form-input"
-                  rows={2}
-                  placeholder="Ex: Fade médio há 3 semanas, barba alinhada..."
-                  value={usualStyleLastCut}
-                  onChange={(e) => setUsualStyleLastCut(e.target.value)}
-                />
-              </div>
+              {generalQuestions.map(renderQuestionBlock)}
             </div>
           </section>
         )}
 
-        {/* 4. ESTÉTICA / HEAD SPA (Apenas em Beauty) */}
-        {isBeauty && (
+        {/* 3. BARBEARIA OU ESTÉTICA / HEAD SPA (Dinâmico) */}
+        {branchSpecificQuestions.length > 0 && (
           <section className="form-section">
             <div className="section-header">
               <span className="section-num">3</span>
               <div>
-                <h2>Estética / Head Spa</h2>
-                <p>Cuidados faciais, aromaterapia e conforto terapêutico</p>
+                <h2>{isBeauty ? 'Estética / Head Spa' : 'Barbearia'}</h2>
+                <p>
+                  {isBeauty
+                    ? 'Cuidados faciais, aromaterapia e conforto terapêutico'
+                    : 'Cuidados específicos de pele, barba e couro cabeludo'}
+                </p>
               </div>
             </div>
 
             <div className="questions-list">
-              <YesNoQuestion
-                label="Laser, peeling ou tratamento facial recente?"
-                value={recentFacialLaserPeeling.answer}
-                onChange={(ans) =>
-                  setRecentFacialLaserPeeling((p) => ({ ...p, answer: ans }))
-                }
-                withDetail
-                detailPlaceholder="Quando realizou e qual tratamento?"
-                detailValue={recentFacialLaserPeeling.detail}
-                onDetailChange={(det) =>
-                  setRecentFacialLaserPeeling((p) => ({ ...p, detail: det }))
-                }
-              />
-
-              <YesNoQuestion
-                label="Usa ácidos ou retinol?"
-                value={usesAcidsOrRetinol}
-                onChange={setUsesAcidsOrRetinol}
-              />
-
-              <YesNoQuestion
-                label="Sensibilidade a óleos essenciais / aromas?"
-                value={essentialOilsSensitivity}
-                onChange={setEssentialOilsSensitivity}
-              />
-
-              <YesNoQuestion
-                label="Problemas de pescoço, costas ou enxaqueca?"
-                value={neckBackMigraineIssues}
-                onChange={setNeckBackMigraineIssues}
-              />
-
-              <YesNoQuestion
-                label="Usa lentes de contacto?"
-                value={usesContactLenses}
-                onChange={setUsesContactLenses}
-              />
+              {branchSpecificQuestions.map(renderQuestionBlock)}
             </div>
           </section>
         )}
@@ -728,11 +662,11 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
         {/* Observações opcionais */}
         <section className="form-section">
           <div className="field">
-            <label>Observações adicionais ou cuidados especiais (opcional)</label>
+            <label>Observações adicionais ou notas do Gestor / Profissional (opcional)</label>
             <textarea
               className="form-input"
               rows={2}
-              placeholder="Alguma informação adicional que queira partilhar com o profissional..."
+              placeholder="Alguma informação adicional ou anotação técnica..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
@@ -757,10 +691,35 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
               checked={consentAccepted}
               onChange={(e) => setConsentAccepted(e.target.checked)}
             />
-            <span className="consent-legal-text">{RGPD_CONSENT_TEXT}</span>
+            <span className="consent-legal-text">{activeConsentText}</span>
           </label>
 
-          <SignaturePad isBeauty={isBeauty} onChange={setSignatureDataUrl} />
+          {isEditing && editingRecord?.signatureDataUrl && !replaceSignature ? (
+            <div className="existing-sig-box">
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+                  Assinatura Digital Registada ({new Date(editingRecord.consentAt).toLocaleString('pt-PT')}):
+                </div>
+                <img
+                  src={editingRecord.signatureDataUrl}
+                  alt="Assinatura atual"
+                  className="detail-sig-img"
+                />
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  setReplaceSignature(true);
+                  setSignatureDataUrl(null);
+                }}
+              >
+                <RefreshCw size={14} /> Recolher Nova Assinatura
+              </button>
+            </div>
+          ) : (
+            <SignaturePad isBeauty={isBeauty} onChange={setSignatureDataUrl} />
+          )}
         </section>
 
         {errorMsg && <div className="form-error-banner">⚠️ {errorMsg}</div>}
@@ -768,7 +727,9 @@ export const AnamneseFormView: React.FC<AnamneseFormViewProps> = ({
         <div className="submit-bar">
           <button type="submit" className="primary-gold-btn large" disabled={saving}>
             {saving
-              ? 'A guardar ficha assinada de forma encriptada...'
+              ? 'A guardar alterações na nuvem...'
+              : isEditing
+              ? '✓ Guardar Alterações na Ficha'
               : '✓ Confirmar Autorização & Guardar Ficha Assinada'}
           </button>
         </div>

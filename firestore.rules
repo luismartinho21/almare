@@ -40,6 +40,12 @@ rules_version = '2';
 // Collection: settings
 // Document ID: 'businessConfig'
 // Fields: barberShopName, beautyShopName, pins (+ optional config)
+// Document ID: 'anamneseTemplate'
+// Fields:
+//   - questions: list (required, 1..80 items)
+//   - consentText: string (required, 20..2000 chars)
+//   - updatedAt: string (required, 10..60 chars, ISO timestamp)
+//   - updatedBy: string (optional, <= 150 chars)
 //
 // Collection: anamneses
 // Document ID: anamneseId (must match data.id)
@@ -50,16 +56,18 @@ rules_version = '2';
 //   - clientPhone: string (required, 3..50 chars)
 //   - staffName: string (required, 1..150 chars)
 //   - serviceName: string (required, 1..300 chars)
-//   - generalHealth: map (required, <= 50 keys)
+//   - generalHealth: map (required, <= 50 keys, may be empty {})
 //   - barberAnswers: map (optional, <= 50 keys)
 //   - beautyAnswers: map (optional, <= 50 keys)
+//   - customAnswers: map (optional, <= 80 keys)
+//   - questionSnapshot: list (optional, <= 80 items)
 //   - consentAccepted: bool (required, must be true)
 //   - consentText: string (required, 20..2000 chars)
 //   - consentAt: string (required, 10..60 chars, ISO timestamp)
 //   - signatureDataUrl: string (required, 50..350000 chars, base64 PNG signature)
 //   - createdAt: string (required, 10..60 chars, ISO timestamp, immutable on update)
 //   - notes: string (optional, <= 2000 chars)
-//   - staffId, appointmentId, clientBirthDate, clientEmail, updatedAt, createdByRole: optional metadata
+//   - staffId, appointmentId, clientBirthDate, clientEmail, updatedAt, updatedBy, createdByRole: optional metadata
 // =============================================================================
 
 service cloud.firestore {
@@ -211,6 +219,19 @@ service cloud.firestore {
         && data.pins is map;
     }
 
+    function isValidAnamneseTemplate(data) {
+      return data.keys().hasAll([
+          'questions',
+          'consentText',
+          'updatedAt'
+        ])
+        && data.keys().size() <= 10
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 80
+        && data.consentText is string && data.consentText.size() >= 20 && data.consentText.size() <= 2000
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 60
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 150));
+    }
+
     function isValidBookedSlot(data, docId) {
       return data.keys().hasOnly([
           'id',
@@ -264,6 +285,8 @@ service cloud.firestore {
         && data.generalHealth is map && data.generalHealth.size() <= 50
         && (!('barberAnswers' in data) || data.barberAnswers == null || (data.barberAnswers is map && data.barberAnswers.size() <= 50))
         && (!('beautyAnswers' in data) || data.beautyAnswers == null || (data.beautyAnswers is map && data.beautyAnswers.size() <= 50))
+        && (!('customAnswers' in data) || data.customAnswers == null || (data.customAnswers is map && data.customAnswers.size() <= 80))
+        && (!('questionSnapshot' in data) || data.questionSnapshot == null || (data.questionSnapshot is list && data.questionSnapshot.size() <= 80))
         && data.consentAccepted is bool && data.consentAccepted == true
         && data.consentText is string && data.consentText.size() >= 20 && data.consentText.size() <= 2000
         && data.consentAt is string && data.consentAt.size() >= 10 && data.consentAt.size() <= 60
@@ -275,6 +298,7 @@ service cloud.firestore {
         && (!('clientBirthDate' in data) || data.clientBirthDate == null || (data.clientBirthDate is string && data.clientBirthDate.size() <= 50))
         && (!('clientEmail' in data) || data.clientEmail == null || (data.clientEmail is string && data.clientEmail.size() <= 200))
         && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 60))
+        && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 150))
         && (!('createdByRole' in data) || data.createdByRole == null || (data.createdByRole is string && data.createdByRole.size() <= 50));
     }
 
@@ -329,13 +353,19 @@ service cloud.firestore {
 
     // =========================================================================
     // 4. COLEÇÃO: settings (Configurações Globais do Estabelecimento)
-    // - Apenas o documento 'businessConfig' é permitido; eliminação bloqueada
+    // - 'businessConfig': leitura pública, escrita exclusiva para Gestores/Admin
+    // - 'anamneseTemplate': leitura para Staff/Gestores/Admin, escrita exclusiva para Gestores/Admin
+    // - Eliminação física bloqueada
     // =========================================================================
     match /settings/{settingId} {
-      allow read: if settingId == 'businessConfig';
-      allow create, update: if settingId == 'businessConfig'
-        && isManagerOrAdmin()
-        && isValidBusinessConfig(request.resource.data);
+      allow read: if settingId == 'businessConfig'
+        || (settingId == 'anamneseTemplate' && isStaffOrAbove());
+      allow create, update: if (settingId == 'businessConfig'
+          && isManagerOrAdmin()
+          && isValidBusinessConfig(request.resource.data))
+        || (settingId == 'anamneseTemplate'
+          && isManagerOrAdmin()
+          && isValidAnamneseTemplate(request.resource.data));
       allow delete: if false;
     }
 
