@@ -5,6 +5,7 @@ import {
   Modal,
   Pressable,
   TouchableOpacity,
+  ScrollView,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
@@ -14,6 +15,7 @@ import {
   isRefundEligibleBy25hRule,
   formatHoursRemainingPT,
 } from '../services/stripeService';
+import { requestIfthenpayRefund } from '../services/ifthenpayService';
 
 interface CancelRefundModalProps {
   visible: boolean;
@@ -71,11 +73,12 @@ export const CancelRefundModal: React.FC<CancelRefundModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <Pressable style={styles.overlay} onPress={handleClose}>
-        <Pressable
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <View
           style={[styles.card, isBeauty ? styles.cardBeauty : styles.cardDark]}
-          onPress={e => e.stopPropagation()}
         >
+          <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
           <Text style={[styles.title, isBeauty && { color: '#111827' }]}>
             Cancelar Marcação
           </Text>
@@ -123,33 +126,46 @@ export const CancelRefundModal: React.FC<CancelRefundModalProps> = ({
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
           {/* Ações */}
-          {/* MB WAY (Ifthenpay): o reembolso é feito à mão pelo Gestor (MB WAY de volta ao cliente) */}
+          {/* Ifthenpay (MB WAY / Cartão): Reembolso automático para o mesmo método de pagamento */}
           {appointment.paymentProvider === 'ifthenpay' &&
             (appointment.paymentStatus === 'deposit_paid' || appointment.paymentStatus === 'paid') && (
               <View style={[styles.overrideConfirmBox, isBeauty && styles.overrideConfirmBoxBeauty]}>
                 <Text style={[styles.overrideConfirmText, isBeauty && { color: '#78350F' }]}>
                   {eligible
-                    ? `Pago por MB WAY. Envie ${amountPaid.toFixed(2)} € de volta ao ${appointment.clientPhone} e depois confirme abaixo.`
-                    : `Pago por MB WAY (${amountPaid.toFixed(2)} €). Fora do prazo: sem reembolso, salvo exceção sua.`}
+                    ? `Pago via Ifthenpay (${amountPaid.toFixed(2)} €). Reembolso automático disponível para o mesmo método de pagamento.`
+                    : `Pago via Ifthenpay (${amountPaid.toFixed(2)} €). Fora do prazo (<24h): sem reembolso, salvo exceção sua.`}
                 </Text>
                 <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: '#D97706', marginTop: 8, marginBottom: 0 }]}
+                  style={[styles.primaryBtn, { backgroundColor: '#10B981', marginTop: 8, marginBottom: 0 }]}
                   onPress={async () => {
+                    setErrorMsg(null);
                     setLoadingAction('refund');
                     try {
-                      await onRefundSuccess(appointment, amountPaid);
+                      const res = await requestIfthenpayRefund({
+                        appointmentId: appointment.id,
+                        overrideWindow: !eligible,
+                      });
+                      if (!res.ok) {
+                        setErrorMsg(res.error || 'Erro ao processar reembolso automático na Ifthenpay.');
+                        return;
+                      }
+                      await onRefundSuccess(appointment, res.amountRefunded || amountPaid);
                       onClose();
                     } catch (err: unknown) {
-                      setErrorMsg(err instanceof Error ? err.message : 'Erro ao registar reembolso.');
+                      setErrorMsg(err instanceof Error ? err.message : 'Erro ao processar reembolso.');
                     } finally {
                       setLoadingAction(null);
                     }
                   }}
                   disabled={loadingAction !== null}
                 >
-                  <Text style={styles.primaryBtnText}>
-                    ↺ Já reembolsei por MB WAY &amp; Cancelar
-                  </Text>
+                  {loadingAction === 'refund' ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>
+                      ↺ Reembolsar Automaticamente ({amountPaid.toFixed(2)} €) &amp; Cancelar
+                    </Text>
+                  )}
                 </TouchableOpacity>
               </View>
             )}
@@ -176,8 +192,9 @@ export const CancelRefundModal: React.FC<CancelRefundModalProps> = ({
           >
             <Text style={[styles.closeBtnText, isBeauty && { color: '#374151' }]}>Voltar</Text>
           </TouchableOpacity>
-        </Pressable>
-      </Pressable>
+          </ScrollView>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -193,6 +210,9 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '90%',
+    flexShrink: 1,
+    overflow: 'hidden',
     borderRadius: 18,
     padding: 18,
     borderWidth: 1,

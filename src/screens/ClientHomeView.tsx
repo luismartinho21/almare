@@ -403,9 +403,13 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({ onSelectBranch, 
                 activeOpacity={0.75}
               >
                 <Text style={[styles.privacyPillText, { color: '#D4AF37', fontWeight: '700', fontSize: 10, textAlign: 'center', lineHeight: 14 }]}>
-                  {config.barberAddress || 'Almare Barber & Beauty'}
+                  {config.barberAddress || 'Rua do Couto Paredes 19, 4900-674 Viana do Castelo'}
                   {'\n'}
-                  {config.barberOpenDays || 'Terça a Sábado: 09:30–12:30 / 14:00–19:00'}
+                  Terça a Sábado
+                  {'\n'}
+                  09:30 - 12:30
+                  {'\n'}
+                  14:00 - 19:00
                 </Text>
               </TouchableOpacity>
             </View>

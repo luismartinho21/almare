@@ -131,8 +131,9 @@ export const GestorRescheduleModal: React.FC<GestorRescheduleModalProps> = ({
           </View>
 
           <ScrollView
+            style={{ flex: 1, minHeight: 0 }}
             nestedScrollEnabled
-            showsVerticalScrollIndicator={false}
+            showsVerticalScrollIndicator={true}
             contentContainerStyle={styles.scrollContent}
           >
             {/* Seletor opcional de profissional */}
@@ -141,7 +142,7 @@ export const GestorRescheduleModal: React.FC<GestorRescheduleModalProps> = ({
                 <Text style={[styles.sectionLabel, { color: accentColor }]}>
                   PROFISSIONAL (OPCIONAL)
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={true}>
                   {branchStaff.map(member => {
                     const isSelected = member.id === selectedStaffId;
                     return (
@@ -232,18 +233,17 @@ export const GestorRescheduleModal: React.FC<GestorRescheduleModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 14,
+    backgroundColor: '#18181F',
   },
   card: {
+    flex: 1,
     width: '100%',
-    maxWidth: 460,
-    maxHeight: '88%',
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
+    height: '100%',
+    borderRadius: 0,
+    paddingHorizontal: 18,
+    paddingTop: 44,
+    paddingBottom: 20,
+    borderWidth: 0,
   },
   cardDark: {
     backgroundColor: '#18181F',

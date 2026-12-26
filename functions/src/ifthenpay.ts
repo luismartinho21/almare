@@ -5,7 +5,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
-import { getAllowedOrigins, safeEqual, computeServerAppointmentPrice } from './security';
+import { getAllowedOrigins, safeEqual, computeServerAppointmentPrice, verifyAuthToken } from './security';
 
 if (getApps().length === 0) {
   initializeApp();
@@ -15,6 +15,7 @@ const db = getFirestore();
 const REGION = 'europe-west1';
 const MBWAY_ENDPOINT = 'https://api.ifthenpay.com/spg/payment/mbway';
 const CCARD_INIT_BASE = 'https://api.ifthenpay.com/creditcard/init';
+const REFUND_ENDPOINT = 'https://api.ifthenpay.com/v2/payments/refund';
 const PUBLIC_API_BASE = 'https://europe-west1-almare-553e8.cloudfunctions.net/ifthenpayApi';
 
 /**
@@ -596,11 +597,171 @@ const handleCancelUnpaid = async (req: Request, res: Response): Promise<void> =>
   }
 };
 
+// =============================================================================
+// 7. POST /refund (Reembolso automático Ifthenpay MB WAY / Cartão — Cliente ≥24h ou Gestor)
+// =============================================================================
+const getHoursUntilLisbon = (dateStr: string, timeSlot: string): number => {
+  const [y, m, d] = String(dateStr || '').split('-').map(Number);
+  const [hh, mm] = String(timeSlot || '').split(':').map(Number);
+  if (!y || !m || !d || !Number.isFinite(hh) || !Number.isFinite(mm)) return -1;
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Lisbon',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
+    .formatToParts(now)
+    .reduce<Record<string, number>>((acc, p) => {
+      if (p.type !== 'literal') acc[p.type] = Number(p.value);
+      return acc;
+    }, {});
+  const nowMs = Date.UTC(
+    parts.year,
+    (parts.month || 1) - 1,
+    parts.day || 1,
+    parts.hour || 0,
+    parts.minute || 0,
+    parts.second || 0
+  );
+  return (Date.UTC(y, m - 1, d, hh, mm, 0) - nowMs) / (1000 * 60 * 60);
+};
+
+const normalizePhoneDigits = (phone: string): string => {
+  const digits = String(phone || '').replace(/\D/g, '').replace(/^00/, '');
+  return digits.startsWith('351') && digits.length > 9 ? digits.slice(3) : digits;
+};
+
+const handleRefund = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { appointmentId, clientPhone, overrideWindow } = req.body || {};
+    const cleanId = typeof appointmentId === 'string' ? appointmentId.trim() : '';
+    if (!cleanId) {
+      res.status(400).json({ error: 'appointmentId é obrigatório.' });
+      return;
+    }
+
+    const appRef = db.collection('appointments').doc(cleanId);
+    const snap = await appRef.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Marcação não encontrada.' });
+      return;
+    }
+    const appData = snap.data() as Record<string, unknown>;
+    if (appData.status === 'cancelled') {
+      res.status(400).json({ error: 'Esta marcação já foi cancelada.' });
+      return;
+    }
+
+    // Autenticação: Gestor/Admin via Bearer Token OU Cliente via clientPhone correspondente
+    const authResult = await verifyAuthToken(req, ['admin', 'gestor_barber', 'gestor_beauty']).catch(() => null);
+    const isManager = Boolean(authResult && authResult.ok);
+
+    if (!isManager) {
+      const providedPhone = normalizePhoneDigits(String(clientPhone || ''));
+      const storedPhone = normalizePhoneDigits(String(appData.clientPhone || ''));
+      if (!providedPhone || providedPhone !== storedPhone) {
+        res.status(403).json({ error: 'Não autorizado: telemóvel não corresponde à marcação.' });
+        return;
+      }
+    }
+
+    const hoursRemaining = getHoursUntilLisbon(String(appData.date || ''), String(appData.timeSlot || ''));
+    if (hoursRemaining < 24 && !(isManager && overrideWindow)) {
+      res.status(403).json({
+        error: 'Faltam menos de 24 horas para a marcação. Segundo a política Almare, o reembolso automático só está disponível até 24h antes.',
+      });
+      return;
+    }
+
+    const paymentStatus = String(appData.paymentStatus || 'pending');
+    const isPaid = paymentStatus === 'paid' || paymentStatus === 'deposit_paid';
+    const requestId = String(appData.ifthenpayRequestId || '').trim();
+    const amountPaid = Number(appData.amountPaid || 0);
+
+    let refunded = false;
+    if (isPaid && requestId && amountPaid > 0) {
+      const backofficeKey = process.env.IFTHENPAY_BACKOFFICE_KEY?.trim();
+      if (!backofficeKey) {
+        res.status(500).json({ error: 'IFTHENPAY_BACKOFFICE_KEY não está configurada no servidor.' });
+        return;
+      }
+
+      const response = await fetch(REFUND_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          backofficekey: backofficeKey,
+          requestId,
+          amount: amountPaid.toFixed(2),
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      logger.info('[ifthenpay] refund resposta', { status: response.status, data, appointmentId: cleanId });
+
+      const code = Number(data.Code ?? data.code);
+      if (!response.ok || code !== 1) {
+        const msg =
+          code === -1
+            ? 'Saldo disponível na conta Ifthenpay temporariamente insuficiente para reembolso automático. Contacte o salão.'
+            : String(data.Message ?? data.message ?? 'A Ifthenpay não conseguiu processar o reembolso automático.');
+        res.status(502).json({ error: msg, code });
+        return;
+      }
+      refunded = true;
+    }
+
+    const nowIso = new Date().toISOString();
+    const batch = db.batch();
+    batch.set(
+      appRef,
+      {
+        status: 'cancelled',
+        ...(refunded ? { paymentStatus: 'refunded', refundedAt: nowIso } : {}),
+      },
+      { merge: true }
+    );
+    batch.set(db.collection('bookedSlots').doc(cleanId), { status: 'cancelled' }, { merge: true });
+
+    if (typeof appData.linkedAppointmentId === 'string' && appData.linkedAppointmentId) {
+      batch.set(
+        db.collection('appointments').doc(appData.linkedAppointmentId),
+        {
+          status: 'cancelled',
+          ...(refunded ? { paymentStatus: 'refunded', refundedAt: nowIso } : {}),
+        },
+        { merge: true }
+      );
+      batch.set(
+        db.collection('bookedSlots').doc(appData.linkedAppointmentId),
+        { status: 'cancelled' },
+        { merge: true }
+      );
+    }
+
+    await batch.commit();
+    res.status(200).json({
+      ok: true,
+      cancelled: true,
+      refunded,
+      amountRefunded: refunded ? amountPaid : 0,
+    });
+  } catch (err) {
+    logger.error('[ifthenpay] refund erro', err);
+    res.status(500).json({ error: 'Erro interno ao processar cancelamento/reembolso.' });
+  }
+};
+
 app.get('/health', (_req, res) => {
   res.status(200).json({ ok: true, service: 'almare-ifthenpay-api' });
 });
 app.get('/payment-status', handlePaymentStatus);
 app.post('/cancel-unpaid', handleCancelUnpaid);
+app.post('/refund', handleRefund);
 app.post('/mbway-request', handleMbWayRequest);
 app.post('/ccard-request', handleCcardRequest);
 app.get('/ccard-return', handleCcardReturn);

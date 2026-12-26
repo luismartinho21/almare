@@ -32,7 +32,6 @@ export const SalonInfoModal: React.FC<SalonInfoModalProps> = ({
 
   const shopName = isBarber ? config.barberShopName : config.beautyShopName;
   const address = isBarber ? config.barberAddress : config.beautyAddress;
-  const openDays = isBarber ? config.barberOpenDays : config.beautyOpenDays;
   const phone = isBarber ? config.barberPhone : config.beautyPhone;
 
   const openExternal = (url: string) => {
@@ -59,7 +58,7 @@ export const SalonInfoModal: React.FC<SalonInfoModalProps> = ({
               </TouchableOpacity>
             </View>
 
-            <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ flex: 1 }} nestedScrollEnabled showsVerticalScrollIndicator={true}>
               {/* Morada (clicável para abrir direções no mapa) */}
               <TouchableOpacity
                 style={[styles.infoBox, !isBarber && styles.infoBoxBeauty]}
@@ -82,10 +81,10 @@ export const SalonInfoModal: React.FC<SalonInfoModalProps> = ({
               <View style={[styles.infoBox, !isBarber && styles.infoBoxBeauty]}>
                 <Text style={[styles.infoLabel, { color: accent }]}>HORÁRIO DE FUNCIONAMENTO</Text>
                 <Text style={[styles.infoValue, !isBarber && { color: '#1F2937' }]}>
-                  {openDays || 'Terça a Sábado'}
+                  Terça a Sábado
                 </Text>
-                <Text style={[styles.infoSub, !isBarber && { color: '#4B5563' }]}>
-                  Manhã: 09:30 – 12:30 • Tarde: 14:00 – 19:00
+                <Text style={[styles.infoSub, !isBarber && { color: '#1F2937', fontWeight: '700' }]}>
+                  09:30 - 12:30{'\n'}14:00 - 19:00
                 </Text>
                 {phone ? (
                   <Text style={[styles.infoSub, !isBarber && { color: '#4B5563' }]}>

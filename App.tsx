@@ -249,6 +249,7 @@ export default function App() {
 const styles = StyleSheet.create({
   appRoot: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#0D0D11',
   },
   splashOverlay: {
@@ -261,10 +262,12 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#0D0D11',
   },
   mainBody: {
     flex: 1,
+    minHeight: 0,
   },
   notificationBanner: {
     marginHorizontal: 16,

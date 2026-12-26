@@ -67,7 +67,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
           <ScrollView
             style={styles.scrollArea}
             contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
+            showsVerticalScrollIndicator={true}
             nestedScrollEnabled
           >
             {/* Condições de Cancelamento */}
@@ -224,6 +224,8 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   scrollArea: {
+    flexShrink: 1,
+    minHeight: 0,
     marginBottom: 12,
   },
   scrollContent: {

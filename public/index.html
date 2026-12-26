@@ -37,7 +37,7 @@
     <meta name="twitter:description" content="Marque já o seu horário na Almare Barber ou Almare Estética diretamente pelo link, sem instalar nada." />
     <meta name="twitter:image" content="https://almarebarberbeauty.online/og-image.jpg" />
 
-    <!-- The `react-native-web` recommended style reset -->
+    <!-- The `react-native-web` recommended style reset + visible scrollbars ("elevador") on Web & Mobile -->
     <style id="expo-reset">
       html,
       body {
@@ -54,8 +54,31 @@
       #root {
         display: flex;
         height: 100%;
+        min-height: 0;
         flex: 1;
         background-color: #0D0D11;
+      }
+      /* Garante elevador visível (barra de scroll vertical e horizontal) em todas as páginas e modais na Web */
+      * {
+        scrollbar-width: auto;
+        scrollbar-color: #D4AF37 rgba(24, 24, 31, 0.35);
+      }
+      *::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+      }
+      *::-webkit-scrollbar-track {
+        background: rgba(24, 24, 31, 0.25);
+        border-radius: 6px;
+      }
+      *::-webkit-scrollbar-thumb {
+        background-color: #D4AF37;
+        border-radius: 6px;
+        border: 2px solid transparent;
+        background-clip: content-box;
+      }
+      *::-webkit-scrollbar-thumb:hover {
+        background-color: #E6C55A;
       }
     </style>
   </head>

@@ -4,6 +4,7 @@ import {
   Text,
   Modal,
   TouchableOpacity,
+  ScrollView,
   StyleSheet,
   Pressable,
 } from 'react-native';
@@ -177,8 +178,14 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[styles.modalCard, { maxHeight: '92%', flexShrink: 1 }]}>
+          <ScrollView
+            style={{ width: '100%', flexShrink: 1 }}
+            contentContainerStyle={{ alignItems: 'center' }}
+            showsVerticalScrollIndicator={true}
+          >
           {/* Header */}
           <View style={styles.header}>
             <Text style={styles.title}>ÁREA PROFISSIONAL</Text>
@@ -246,8 +253,9 @@ export const PinAccessModal: React.FC<PinAccessModalProps> = ({ visible, onClose
           <TouchableOpacity style={styles.cancelBtn} onPress={onClose} activeOpacity={0.8}>
             <Text style={styles.cancelBtnText}>Voltar ao Modo Cliente</Text>
           </TouchableOpacity>
-        </Pressable>
-      </Pressable>
+          </ScrollView>
+        </View>
+      </View>
     </Modal>
   );
 };

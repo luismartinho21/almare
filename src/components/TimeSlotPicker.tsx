@@ -299,7 +299,7 @@ export const TimeSlotPicker: React.FC<TimeSlotPickerProps> = ({
       </View>
 
       {/* Date Horizontal Picker */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dateScroll}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={true} style={styles.dateScroll}>
         {nextDays.map(item => {
           const isSelected = selectedDate === item.fullStr;
           return (

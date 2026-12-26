@@ -76,6 +76,7 @@ export const GestorAgendaCalendar: React.FC<GestorAgendaCalendarProps> = ({
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [selectedStaffFilter, setSelectedStaffFilter] = useState<string>('all');
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
+  const [gridContainerWidth, setGridContainerWidth] = useState<number>(0);
 
   const colors = useMemo(
     () =>
@@ -210,10 +211,26 @@ export const GestorAgendaCalendar: React.FC<GestorAgendaCalendarProps> = ({
     });
   }, [viewMode, visibleDates, activeStaff, branchAppointments]);
 
-  const colWidth = viewMode === 'day' ? 156 : viewMode === '3days' ? 140 : 124;
+  const minColWidth = viewMode === 'day' ? 156 : viewMode === '3days' ? 140 : 124;
+  const colWidth = useMemo(() => {
+    const colCount = Math.max(1, columns.length);
+    const available = gridContainerWidth - TIME_COL_WIDTH - 2;
+    if (available > colCount * minColWidth) {
+      return Math.floor(available / colCount);
+    }
+    return minColWidth;
+  }, [gridContainerWidth, columns.length, minColWidth]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <View
+      style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }]}
+      onLayout={e => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 0 && Math.abs(w - gridContainerWidth) > 1) {
+          setGridContainerWidth(w);
+        }
+      }}
+    >
       {/* Top Toolbar: View Switcher + Date Nav */}
       <View style={[styles.toolbar, { borderBottomColor: colors.border }]}>
         <View style={styles.modeRow}>
@@ -282,7 +299,7 @@ export const GestorAgendaCalendar: React.FC<GestorAgendaCalendarProps> = ({
         {viewMode !== 'day' && activeStaff.length > 0 && (
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
+            showsHorizontalScrollIndicator={true}
             contentContainerStyle={styles.staffFilterRow}
           >
             <TouchableOpacity
@@ -333,12 +350,16 @@ export const GestorAgendaCalendar: React.FC<GestorAgendaCalendarProps> = ({
         )}
       </View>
 
-      {/* Schedule Grid */}
+      {/* Schedule Grid: Natural Horizontal Scroll (Hours + Days/Staff together, no trapped vertical scroll) */}
       <ScrollView horizontal showsHorizontalScrollIndicator={true}>
         <View>
-          {/* Column Headers */}
-          <View style={[styles.headerRow, { borderBottomColor: colors.border }]}>
-            <View style={{ width: TIME_COL_WIDTH }} />
+          {/* Column Headers (Hora + Days / Staff) */}
+          <View style={[styles.headerRow, { height: 52, borderBottomColor: colors.border }]}>
+            <View style={{ width: TIME_COL_WIDTH, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={[styles.timeLabelText, { color: colors.accent, fontWeight: '800' }]}>
+                Hora
+              </Text>
+            </View>
             {columns.map(col => (
               <View
                 key={col.key}
@@ -362,118 +383,110 @@ export const GestorAgendaCalendar: React.FC<GestorAgendaCalendarProps> = ({
             ))}
           </View>
 
-          {/* Time Rows + Appointment Blocks */}
-          <ScrollView
-            style={{ maxHeight: 520 }}
-            nestedScrollEnabled
-            showsVerticalScrollIndicator={true}
-          >
-            <View style={{ flexDirection: 'row', height: totalGridHeight + 24 }}>
-              {/* Left Time Axis */}
-              <View style={{ width: TIME_COL_WIDTH }}>
-                {hours.map(h => (
-                  <View
-                    key={h}
-                    style={[
-                      styles.timeLabelCell,
-                      { top: (h - START_HOUR) * HOUR_HEIGHT },
-                    ]}
-                  >
-                    <Text style={[styles.timeLabelText, { color: colors.subtext }]}>
-                      {String(h).padStart(2, '0')}:00
-                    </Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* Columns */}
-              {columns.map(col => (
+          {/* Time Rows + Columns */}
+          <View style={{ flexDirection: 'row', height: totalGridHeight + 24 }}>
+            <View style={{ width: TIME_COL_WIDTH, position: 'relative' }}>
+              {hours.map(h => (
                 <View
-                  key={col.key}
+                  key={h}
                   style={[
-                    styles.gridColumn,
-                    {
-                      width: colWidth,
-                      height: totalGridHeight,
-                      borderLeftColor: colors.border,
-                    },
+                    styles.timeLabelCell,
+                    { top: (h - START_HOUR) * HOUR_HEIGHT },
                   ]}
                 >
-                  {/* Hour & half-hour horizontal lines */}
-                  {hours.map(h => {
-                    const top = (h - START_HOUR) * HOUR_HEIGHT;
-                    return (
-                      <React.Fragment key={h}>
-                        <View
-                          style={[
-                            styles.hourLine,
-                            { top, backgroundColor: colors.gridLine },
-                          ]}
-                        />
-                        {h < END_HOUR && (
-                          <View
-                            style={[
-                              styles.halfHourLine,
-                              { top: top + HOUR_HEIGHT / 2, backgroundColor: colors.gridHalfLine },
-                            ]}
-                          />
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-
-                  {/* Appointment Blocks */}
-                  {col.appointments.map(app => {
-                    const startMin = parseTimeToMinutes(app.timeSlot);
-                    const offsetMin = Math.max(0, startMin - START_HOUR * 60);
-                    const duration = Math.max(20, app.serviceDuration || 30);
-                    const top = (offsetMin / 60) * HOUR_HEIGHT;
-                    const height = Math.max(28, (duration / 60) * HOUR_HEIGHT - 2);
-                    const blockColors = getBlockColors(app);
-
-                    return (
-                      <TouchableOpacity
-                        key={app.id}
-                        style={[
-                          styles.appointmentBlock,
-                          {
-                            top,
-                            height,
-                            backgroundColor: blockColors.bg,
-                            borderLeftColor: blockColors.border,
-                          },
-                        ]}
-                        onPress={() => setSelectedAppointment(app)}
-                        activeOpacity={0.85}
-                      >
-                        <Text
-                          style={[styles.blockClient, { color: blockColors.text }]}
-                          numberOfLines={1}
-                        >
-                          {app.clientName}
-                        </Text>
-                        <Text
-                          style={[styles.blockMeta, { color: blockColors.text }]}
-                          numberOfLines={1}
-                        >
-                          {app.timeSlot} ({duration}m)
-                          {viewMode !== 'day' ? ` • ${app.staffName.split(' ')[0]}` : ''}
-                        </Text>
-                        {height >= 44 && (
-                          <Text
-                            style={[styles.blockService, { color: blockColors.text }]}
-                            numberOfLines={1}
-                          >
-                            {app.serviceName}
-                          </Text>
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
+                  <Text style={[styles.timeLabelText, { color: colors.subtext }]}>
+                    {String(h).padStart(2, '0')}:00
+                  </Text>
                 </View>
               ))}
             </View>
-          </ScrollView>
+
+            {columns.map(col => (
+              <View
+                key={col.key}
+                style={[
+                  styles.gridColumn,
+                  {
+                    width: colWidth,
+                    height: totalGridHeight,
+                    borderLeftColor: colors.border,
+                  },
+                ]}
+              >
+                {/* Hour & half-hour horizontal lines */}
+                {hours.map(h => {
+                  const top = (h - START_HOUR) * HOUR_HEIGHT;
+                  return (
+                    <React.Fragment key={h}>
+                      <View
+                        style={[
+                          styles.hourLine,
+                          { top, backgroundColor: colors.gridLine },
+                        ]}
+                      />
+                      {h < END_HOUR && (
+                        <View
+                          style={[
+                            styles.halfHourLine,
+                            { top: top + HOUR_HEIGHT / 2, backgroundColor: colors.gridHalfLine },
+                          ]}
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+
+                {/* Appointment Blocks */}
+                {col.appointments.map(app => {
+                  const startMin = parseTimeToMinutes(app.timeSlot);
+                  const offsetMin = Math.max(0, startMin - START_HOUR * 60);
+                  const duration = Math.max(20, app.serviceDuration || 30);
+                  const top = (offsetMin / 60) * HOUR_HEIGHT;
+                  const height = Math.max(28, (duration / 60) * HOUR_HEIGHT - 2);
+                  const blockColors = getBlockColors(app);
+
+                  return (
+                    <TouchableOpacity
+                      key={app.id}
+                      style={[
+                        styles.appointmentBlock,
+                        {
+                          top,
+                          height,
+                          backgroundColor: blockColors.bg,
+                          borderLeftColor: blockColors.border,
+                        },
+                      ]}
+                      onPress={() => setSelectedAppointment(app)}
+                      activeOpacity={0.85}
+                    >
+                      <Text
+                        style={[styles.blockClient, { color: blockColors.text }]}
+                        numberOfLines={1}
+                      >
+                        {app.clientName}
+                      </Text>
+                      <Text
+                        style={[styles.blockMeta, { color: blockColors.text }]}
+                        numberOfLines={1}
+                      >
+                        {app.timeSlot} ({duration}m)
+                        {viewMode !== 'day' ? ` • ${app.staffName.split(' ')[0]}` : ''}
+                      </Text>
+                      {height >= 44 && (
+                        <Text
+                          style={[styles.blockService, { color: blockColors.text }]}
+                          numberOfLines={1}
+                        >
+                          {app.serviceName}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
         </View>
       </ScrollView>
 

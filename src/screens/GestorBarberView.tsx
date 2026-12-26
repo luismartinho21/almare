@@ -772,8 +772,9 @@ export const GestorBarberView: React.FC = () => {
 
       <ScrollView
         ref={mainScrollRef}
+        style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={true}
       >
         {/* ============================================================ */}
         {/* SECÇÃO 1: AGENDA & MARCAÇÕES */}
@@ -923,7 +924,7 @@ export const GestorBarberView: React.FC = () => {
             {/* Filter Toolbar */}
             <View style={styles.toolbar}>
               {/* Date Filters Pills */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dateFilterScroll}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={styles.dateFilterScroll}>
                 <TouchableOpacity
                   style={[styles.dateFilterPill, dateFilter === 'today' && styles.dateFilterPillActive]}
                   onPress={() => setDateFilter('today')}
@@ -1001,7 +1002,7 @@ export const GestorBarberView: React.FC = () => {
               )}
 
               {/* Staff Filter */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.staffFilterScroll}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={styles.staffFilterScroll}>
                 <TouchableOpacity
                   style={[styles.staffFilterChip, selectedStaffFilter === 'ALL' && styles.staffFilterChipActive]}
                   onPress={() => setSelectedStaffFilter('ALL')}
@@ -1378,7 +1379,7 @@ export const GestorBarberView: React.FC = () => {
 
             {/* Category Filter & Manage Filters button */}
             <View style={styles.catFilterContainerRow}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }}>
                 {barberCategories.map(cat => (
                   <TouchableOpacity
                     key={cat}
@@ -1661,7 +1662,7 @@ export const GestorBarberView: React.FC = () => {
         <View style={styles.modalOverlay}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setStaffModalVisible(false)} />
           <View style={[styles.modalBody, { maxHeight: '92%' }]}>
-            <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
               <Text style={styles.modalTitle}>
                 {editingStaffMember ? `Editar ${editingStaffMember.name}` : 'Novo Barbeiro'}
               </Text>
@@ -1822,7 +1823,7 @@ export const GestorBarberView: React.FC = () => {
                     )}
 
                     <Text style={styles.modalFieldLabelMini}>Escolha uma sugestão ou cole URL abaixo:</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={true} contentContainerStyle={{ gap: 8 }}>
                       {BARBER_AVATAR_PRESETS.map((preset, idx) => (
                         <TouchableOpacity
                           key={idx}
@@ -2066,7 +2067,7 @@ export const GestorBarberView: React.FC = () => {
         <View style={styles.modalOverlay}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setServiceModalVisible(false)} />
           <View style={[styles.modalBody, { maxHeight: '90%' }]}>
-            <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
               <Text style={styles.modalTitle}>
                 {editingService ? 'Editar Serviço Barber' : 'Novo Serviço Barber'}
               </Text>
@@ -2464,9 +2465,10 @@ export const GestorBarberView: React.FC = () => {
 
       {/* Modal: Gerir Filtros e Categorias Barber */}
       <Modal visible={manageFiltersModalVisible} transparent animationType="slide" onRequestClose={() => setManageFiltersModalVisible(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setManageFiltersModalVisible(false)}>
-          <Pressable style={[styles.modalBody, { maxHeight: '88%' }]} onPress={e => e.stopPropagation()}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setManageFiltersModalVisible(false)} />
+          <View style={[styles.modalBody, { maxHeight: '88%' }]}>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
               <Text style={styles.modalTitle}>Gerir Filtros e Categorias</Text>
               <Text style={styles.modalSub}>
                 Crie novos filtros ou renomeie filtros existentes. Ao renomear um filtro, todos os serviços e extras associados são atualizados automaticamente na aplicação.
@@ -2563,8 +2565,8 @@ export const GestorBarberView: React.FC = () => {
                 <Text style={styles.cancelModalBtnText}>Concluir / Fechar</Text>
               </TouchableOpacity>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
 
       {/* Modal de Confirmação In-App Universal (Compatível com Web/Android/iOS) */}
@@ -2602,6 +2604,7 @@ export const GestorBarberView: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#0D0D11',
   },
   header: {
@@ -3205,6 +3208,8 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     borderWidth: 1,
     borderColor: '#3F3F46',
+    flexShrink: 1,
+    overflow: 'hidden',
   },
   modalTitle: {
     color: '#FFFFFF',

@@ -20,6 +20,7 @@ import {
   evaluateLocalClientEligibility,
   ClientLookupResult,
 } from '../services/rescheduleService';
+import { requestIfthenpayRefund } from '../services/ifthenpayService';
 import {
   formatDatePT,
   formatWhatsAppPhone,
@@ -62,6 +63,7 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
   const [selectedDate, setSelectedDate] = useState<string>(getTodayDateString());
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string>('');
   const [successAppointment, setSuccessAppointment] = useState<Appointment | null>(null);
+  const [cancelSuccessMsg, setCancelSuccessMsg] = useState<string | null>(null);
   const [reminderInfo, setReminderInfo] = useState<string | null>(null);
 
   const [openedAt] = useState(() => Date.now());
@@ -209,6 +211,39 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
     Linking.openURL(`https://wa.me/${digits}?text=${text}`);
   };
 
+  const handleCancelAndRefundClient = async () => {
+    if (!activeApp) return;
+    setErrorMsg(null);
+    setLoadingSave(true);
+    try {
+      const res = await requestIfthenpayRefund(
+        {
+          appointmentId: activeApp.id,
+          clientPhone: activeApp.clientPhone,
+        },
+        config.ifthenpayApiBaseUrl
+      );
+      if (!res.ok) {
+        setErrorMsg(res.error || 'Não foi possível cancelar/reembolsar automaticamente.');
+        return;
+      }
+      await cancelScheduledReminder(activeApp.id);
+      await recordClientOwnBooking({
+        ...activeApp,
+        status: 'cancelled',
+        ...(res.refunded ? { paymentStatus: 'refunded' } : {}),
+      });
+      setCancelSuccessMsg(
+        res.refunded
+          ? `Marcação cancelada e reembolso automático de ${res.amountRefunded.toFixed(2)} € enviado para o mesmo método de pagamento!`
+          : 'Marcação cancelada com sucesso e vaga libertada na agenda.'
+      );
+      setLookupResult(null);
+    } finally {
+      setLoadingSave(false);
+    }
+  };
+
   const handleConfirmReschedule = async () => {
     if (!activeApp || !selectedDate || !selectedTimeSlot) {
       setErrorMsg('Por favor, selecione uma nova data e hora livre.');
@@ -294,12 +329,28 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
           </View>
 
           <ScrollView
+            style={{ flex: 1, minHeight: 0 }}
             nestedScrollEnabled
-            showsVerticalScrollIndicator={false}
+            showsVerticalScrollIndicator={true}
             contentContainerStyle={styles.scrollContent}
           >
-            {/* ESTADO 3: SUCESSO */}
-            {successAppointment ? (
+            {/* ESTADO 3B: CANCELAMENTO & REEMBOLSO CONCLUÍDO */}
+            {cancelSuccessMsg ? (
+              <View style={styles.successBox}>
+                <Text style={styles.successIcon}>✅</Text>
+                <Text style={styles.successTitle}>Marcação Cancelada</Text>
+                <Text style={styles.successDetails}>{cancelSuccessMsg}</Text>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, { backgroundColor: '#D4AF37', marginTop: 16 }]}
+                  onPress={() => {
+                    setCancelSuccessMsg(null);
+                    handleClose();
+                  }}
+                >
+                  <Text style={[styles.primaryBtnText, { color: '#111827' }]}>Concluir</Text>
+                </TouchableOpacity>
+              </View>
+            ) : successAppointment ? (
               <View style={styles.successBox}>
                 <Text style={styles.successIcon}>✅</Text>
                 <Text style={styles.successTitle}>Marcação Remarcada!</Text>
@@ -446,7 +497,7 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
                         <Text style={[styles.sectionLabel, { color: accentColor }]}>
                           ALTERAR SERVIÇO (OPCIONAL)
                         </Text>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={true}>
                           {branchServices.map(serv => {
                             const isSelected = (selectedServiceId || activeApp.serviceId) === serv.id;
                             return (
@@ -486,7 +537,7 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
                         <Text style={[styles.sectionLabel, { color: accentColor }]}>
                           ALTERAR PROFISSIONAL (OPCIONAL)
                         </Text>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={true}>
                           {branchStaff.map(member => {
                             const isSelected = (selectedStaffId || activeApp.staffId) === member.id;
                             return (
@@ -555,6 +606,21 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
                         </Text>
                       )}
                     </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.primaryBtn,
+                        { backgroundColor: '#DC2626', marginTop: 10 },
+                      ]}
+                      onPress={handleCancelAndRefundClient}
+                      disabled={loadingSave}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {activeApp.paymentStatus === 'paid' || activeApp.paymentStatus === 'deposit_paid'
+                          ? `❌ Cancelar & Reembolsar Automaticamente (${(activeApp.amountPaid || activeApp.servicePrice * 0.5).toFixed(2)} €)`
+                          : '❌ Cancelar Marcação'}
+                      </Text>
+                    </TouchableOpacity>
                   </>
                 )}
 
@@ -582,18 +648,17 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.78)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 14,
+    backgroundColor: '#14141A',
   },
   card: {
+    flex: 1,
     width: '100%',
-    maxWidth: 460,
-    maxHeight: '88%',
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
+    height: '100%',
+    borderRadius: 0,
+    paddingHorizontal: 18,
+    paddingTop: 44,
+    paddingBottom: 20,
+    borderWidth: 0,
   },
   cardDark: {
     backgroundColor: '#14141A',

@@ -1,5 +1,6 @@
 import { Linking, Platform } from 'react-native';
 import { BusinessConfig } from '../types';
+import { getFirebaseIdToken } from './firebaseService';
 
 export interface MbWayRequestResponse {
   orderId: string;
@@ -100,4 +101,56 @@ export const openIfthenpayCardUrl = async (paymentUrl: string): Promise<void> =>
     return;
   }
   await Linking.openURL(paymentUrl);
+};
+
+export interface IfthenpayRefundResult {
+  ok: boolean;
+  cancelled: boolean;
+  refunded: boolean;
+  amountRefunded: number;
+  error?: string;
+}
+
+const DEFAULT_IFTHENPAY_URL = 'https://europe-west1-almare-553e8.cloudfunctions.net/ifthenpayApi';
+
+/**
+ * Cancela a marcação e devolve automaticamente o valor pago para o mesmo método (MB WAY ou Cartão)
+ * via API de Reembolsos v2 da Ifthenpay.
+ */
+export const requestIfthenpayRefund = async (
+  params: {
+    appointmentId: string;
+    clientPhone?: string;
+    overrideWindow?: boolean;
+  },
+  apiBaseUrl?: string
+): Promise<IfthenpayRefundResult> => {
+  const cleanBase = (apiBaseUrl && apiBaseUrl.trim() ? apiBaseUrl : DEFAULT_IFTHENPAY_URL).replace(/\/+$/, '');
+  const idToken = await getFirebaseIdToken().catch(() => null);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
+  const response = await fetchWithTimeout(`${cleanBase}/refund`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.ok) {
+    return {
+      ok: false,
+      cancelled: false,
+      refunded: false,
+      amountRefunded: 0,
+      error: data?.error || 'Não foi possível processar o reembolso automático.',
+    };
+  }
+  return {
+    ok: true,
+    cancelled: Boolean(data.cancelled),
+    refunded: Boolean(data.refunded),
+    amountRefunded: Number(data.amountRefunded || 0),
+  };
 };

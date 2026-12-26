@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet, Pressable } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { UserRole } from '../types';
 import { Theme } from '../constants/theme';
@@ -57,8 +57,10 @@ export const RoleSelectorModal: React.FC<RoleSelectorModalProps> = ({ visible, o
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.modalContent} onPress={e => e.stopPropagation()}>
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[styles.modalContent, { maxHeight: '90%', flexShrink: 1, overflow: 'hidden' }]}>
+          <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true}>
           <Text style={styles.modalTitle}>Selecionar Modo de Acesso</Text>
           <Text style={styles.modalSub}>
             Escolha como pretende navegar na aplicação Almare:
@@ -88,8 +90,9 @@ export const RoleSelectorModal: React.FC<RoleSelectorModalProps> = ({ visible, o
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
             <Text style={styles.closeButtonText}>Fechar</Text>
           </TouchableOpacity>
-        </Pressable>
-      </Pressable>
+          </ScrollView>
+        </View>
+      </View>
     </Modal>
   );
 };

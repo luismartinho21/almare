@@ -228,13 +228,13 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
           style={[
             styles.modalCard,
             isBarber ? styles.modalBarber : styles.modalBeauty,
           ]}
-          onPress={e => e.stopPropagation()}
         >
           {/* Header */}
           <View style={styles.header}>
@@ -262,7 +262,13 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
             </View>
           ) : null}
 
-          <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.scrollArea}
+            contentContainerStyle={{ paddingBottom: 18 }}
+            showsVerticalScrollIndicator={true}
+            nestedScrollEnabled={true}
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Configuração Geral */}
             <View
               style={[
@@ -539,8 +545,8 @@ const ExperienceEditorContent: React.FC<ExperienceEditorModalProps> = ({
               </Text>
             </TouchableOpacity>
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -560,6 +566,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
     borderWidth: 1,
+    flexShrink: 1,
   },
   modalBarber: {
     backgroundColor: '#14141A',
@@ -611,6 +618,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   scrollArea: {
+    flexShrink: 1,
+    minHeight: 0,
     paddingHorizontal: 16,
   },
   sectionBox: {

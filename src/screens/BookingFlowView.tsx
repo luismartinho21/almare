@@ -680,7 +680,11 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={true}
+      >
         {/* ============================================================ */}
         {/* STEP 1: SERVIÇOS (1 ou mais) */}
         {/* ============================================================ */}
@@ -726,7 +730,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
             )}
 
             {/* Category Tabs */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={true} style={styles.categoryScroll}>
               {categories.map(cat => {
                 const isCatSelected = effectiveCategory === cat;
                 return (
@@ -1214,6 +1218,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
   },
   bgBarber: {
     backgroundColor: '#0D0D11',

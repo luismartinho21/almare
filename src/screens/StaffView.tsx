@@ -153,7 +153,11 @@ export const StaffView: React.FC = () => {
           </Text>
         </View>
 
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={{ flex: 1, minHeight: 0 }}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={true}
+        >
           <Text style={styles.sectionTitle}>Equipa Barber Shop</Text>
           {staff
             .filter(s => s.branch === 'barber')
@@ -330,7 +334,11 @@ export const StaffView: React.FC = () => {
       </View>
 
       {/* Clients & Work Services List */}
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={true}
+      >
         <View style={styles.listHeaderRow}>
           <Text style={styles.listHeaderTitle}>
             Clientes e Serviços Agendados ({dayAppointments.length})
@@ -474,6 +482,7 @@ export const StaffView: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#0D0D11',
   },
   header: {

@@ -99,13 +99,13 @@ const ExperienceSelectorContent: React.FC<
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
           style={[
             styles.modalContainer,
             isBarber ? styles.modalBarber : styles.modalBeauty,
           ]}
-          onPress={e => e.stopPropagation()}
         >
           {/* Header */}
           <View style={styles.header}>
@@ -127,7 +127,12 @@ const ExperienceSelectorContent: React.FC<
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={{ paddingBottom: 16 }}
+            showsVerticalScrollIndicator={true}
+            nestedScrollEnabled={true}
+          >
             {/* ETAPA 1: ESCOLHER RESTAURANTE */}
             <View style={styles.stepSection}>
               <View style={styles.stepTitleRow}>
@@ -323,8 +328,8 @@ const ExperienceSelectorContent: React.FC<
               </Text>
             </TouchableOpacity>
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -393,6 +398,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   bodyScroll: {
+    flexShrink: 1,
+    minHeight: 0,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },

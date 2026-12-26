@@ -296,9 +296,26 @@ const LEGACY_FAKE_PHONES = [
   '914098280',
 ];
 
+const OFFICIAL_OPEN_DAYS = 'Terça a Sábado\n09:30 - 12:30\n14:00 - 19:00';
+
+const normalizeOpenDays = (val: string | undefined): string => {
+  if (!val || !val.trim()) return OFFICIAL_OPEN_DAYS;
+  // Substitui qualquer horário antigo guardado (ex: "09:30 - 20:00", "09:00 - 19:00", linha única antiga) pelo formato oficial
+  if (
+    /20:00/.test(val) ||
+    /09:00/.test(val) ||
+    !/12:30/.test(val) ||
+    !/14:00/.test(val) ||
+    val.trim() === 'Terça a Sábado: 09:30 - 12:30 e 14:00 - 19:00'
+  ) {
+    return OFFICIAL_OPEN_DAYS;
+  }
+  return val;
+};
+
 /**
- * Replaces leftover demo values (fake phones/addresses/names) that may still be
- * stored locally or in the cloud with the real Almare identity.
+ * Replaces leftover demo values (fake phones/addresses/names) and outdated hours
+ * that may still be stored locally or in the cloud with the real Almare identity.
  */
 export const migrateLegacyConfig = (c: BusinessConfig): BusinessConfig => {
   const fixPhone = (p: string | undefined, realPhone: string) =>
@@ -314,9 +331,11 @@ export const migrateLegacyConfig = (c: BusinessConfig): BusinessConfig => {
     barberShopName: fixName(c.barberShopName, INITIAL_BUSINESS_CONFIG.barberShopName),
     barberAddress: fixAddr(c.barberAddress, INITIAL_BUSINESS_CONFIG.barberAddress),
     barberPhone: fixPhone(c.barberPhone, INITIAL_BUSINESS_CONFIG.barberPhone),
+    barberOpenDays: normalizeOpenDays(c.barberOpenDays),
     beautyShopName: fixName(c.beautyShopName, INITIAL_BUSINESS_CONFIG.beautyShopName),
     beautyAddress: fixAddr(c.beautyAddress, INITIAL_BUSINESS_CONFIG.beautyAddress),
     beautyPhone: fixPhone(c.beautyPhone, INITIAL_BUSINESS_CONFIG.beautyPhone),
+    beautyOpenDays: normalizeOpenDays(c.beautyOpenDays),
     mbwayPhone: fixMbway(c.mbwayPhone, INITIAL_BUSINESS_CONFIG.mbwayPhone || '963 481 900'),
     mbwayPhoneBeauty: fixMbway(c.mbwayPhoneBeauty, INITIAL_BUSINESS_CONFIG.mbwayPhoneBeauty || '967 753 040'),
     stripeEnabled: false,

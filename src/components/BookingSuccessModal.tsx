@@ -1153,17 +1153,15 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
+    backgroundColor: '#18181E',
   },
   card: {
-    borderRadius: 24,
+    flex: 1,
+    borderRadius: 0,
     width: '100%',
-    maxWidth: 460,
-    maxHeight: '90%',
-    borderWidth: 1.5,
+    height: '100%',
+    paddingTop: 32,
+    borderWidth: 0,
     overflow: 'hidden',
   },
   cardBarber: {

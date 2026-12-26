@@ -383,7 +383,11 @@ export const AdminConfigView: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={true}
+      >
         {activeTab === 'revenue' ? (
           <FinancialDashboard initialBranch="all" variant="dark" />
         ) : (
@@ -507,8 +511,10 @@ export const AdminConfigView: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setStaffModalVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setStaffModalVisible(false)}>
-          <Pressable style={styles.modalContent} onPress={e => e.stopPropagation()}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setStaffModalVisible(false)} />
+          <View style={[styles.modalContent, { maxHeight: '88%' }]}>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
             <Text style={styles.modalTitle}>Adicionar Novo Colaborador</Text>
 
             <View style={styles.fieldGroup}>
@@ -597,8 +603,9 @@ export const AdminConfigView: React.FC = () => {
             >
               <Text style={styles.modalCancelBtnText}>Cancelar</Text>
             </TouchableOpacity>
-          </Pressable>
-        </Pressable>
+            </ScrollView>
+          </View>
+        </View>
       </Modal>
 
       {/* Delete Staff Confirmation Modal */}
@@ -655,7 +662,7 @@ export const AdminConfigView: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
+            <ScrollView showsVerticalScrollIndicator={true} nestedScrollEnabled>
               {/* Status Banner */}
               <View
                 style={[
@@ -920,6 +927,7 @@ export const AdminConfigView: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#0D0D11',
   },
   header: {
@@ -1179,6 +1187,8 @@ const styles = StyleSheet.create({
     padding: 18,
     borderWidth: 1,
     borderColor: Theme.colors.brandSecondary,
+    flexShrink: 1,
+    overflow: 'hidden',
   },
   systemModalHeader: {
     flexDirection: 'row',

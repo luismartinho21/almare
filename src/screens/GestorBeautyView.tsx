@@ -776,8 +776,9 @@ export const GestorBeautyView: React.FC = () => {
 
       <ScrollView
         ref={mainScrollRef}
+        style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={true}
       >
         {/* ============================================================ */}
         {/* SECÇÃO 1: AGENDA & MARCAÇÕES */}
@@ -927,7 +928,7 @@ export const GestorBeautyView: React.FC = () => {
             {/* Filter Toolbar */}
             <View style={styles.toolbar}>
               {/* Date Filter Pills */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dateFilterScroll}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={styles.dateFilterScroll}>
                 <TouchableOpacity
                   style={[styles.dateFilterPill, dateFilter === 'today' && styles.dateFilterPillActive]}
                   onPress={() => setDateFilter('today')}
@@ -1005,7 +1006,7 @@ export const GestorBeautyView: React.FC = () => {
               )}
 
               {/* Staff Filter Scroll */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.staffFilterScroll}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={styles.staffFilterScroll}>
                 <TouchableOpacity
                   style={[styles.staffFilterChip, selectedStaffFilter === 'ALL' && styles.staffFilterChipActive]}
                   onPress={() => setSelectedStaffFilter('ALL')}
@@ -1387,7 +1388,7 @@ export const GestorBeautyView: React.FC = () => {
 
             {/* Category Filter & Manage Filters button */}
             <View style={styles.catFilterContainerRow}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }}>
                 {beautyCategories.map(cat => (
                   <TouchableOpacity
                     key={cat}
@@ -1675,15 +1676,16 @@ export const GestorBeautyView: React.FC = () => {
           setEditingService(null);
         }}
       >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => {
-            setServiceModalVisible(false);
-            setEditingService(null);
-          }}
-        >
-          <Pressable style={[styles.modalContent, { maxHeight: '90%' }]} onPress={e => e.stopPropagation()}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              setServiceModalVisible(false);
+              setEditingService(null);
+            }}
+          />
+          <View style={[styles.modalContent, { maxHeight: '90%' }]}>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
               <Text style={styles.modalTitle}>
                 {editingService ? 'Editar Serviço Beauty' : 'Novo Serviço Beauty'}
               </Text>
@@ -2020,8 +2022,8 @@ export const GestorBeautyView: React.FC = () => {
                 <Text style={styles.modalCancelBtnText}>Cancelar</Text>
               </TouchableOpacity>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
 
       {/* Modal: Editor de Experiência Beauty (Restaurantes Parceiros & Menus) */}
@@ -2040,9 +2042,10 @@ export const GestorBeautyView: React.FC = () => {
 
       {/* Modal: Gerir Filtros e Categorias Beauty */}
       <Modal visible={manageFiltersModalVisible} transparent animationType="slide" onRequestClose={() => setManageFiltersModalVisible(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setManageFiltersModalVisible(false)}>
-          <Pressable style={[styles.modalContent, { maxHeight: '88%' }]} onPress={e => e.stopPropagation()}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setManageFiltersModalVisible(false)} />
+          <View style={[styles.modalContent, { maxHeight: '88%' }]}>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
               <Text style={styles.modalTitle}>Gerir Filtros e Categorias</Text>
               <Text style={styles.modalSub}>
                 Crie novos filtros ou renomeie filtros existentes. Ao renomear um filtro, todos os serviços e extras associados são atualizados automaticamente na aplicação.
@@ -2139,15 +2142,16 @@ export const GestorBeautyView: React.FC = () => {
                 <Text style={styles.modalCancelBtnText}>Concluir / Fechar</Text>
               </TouchableOpacity>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
 
       {/* Modal: Adicionar / Editar Funcionária e Disponibilidade */}
       <Modal visible={staffModalVisible} transparent animationType="slide" onRequestClose={() => setStaffModalVisible(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setStaffModalVisible(false)}>
-          <Pressable style={[styles.modalContent, { maxHeight: '92%' }]} onPress={e => e.stopPropagation()}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setStaffModalVisible(false)} />
+          <View style={[styles.modalContent, { maxHeight: '92%' }]}>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={true} nestedScrollEnabled>
               <Text style={styles.modalTitle}>
                 {editingStaffMember ? `Editar ${editingStaffMember.name}` : 'Nova Especialista Beauty'}
               </Text>
@@ -2309,7 +2313,7 @@ export const GestorBeautyView: React.FC = () => {
                     )}
 
                     <Text style={styles.labelMini}>Escolha uma sugestão ou cole URL abaixo:</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={true} contentContainerStyle={{ gap: 8 }}>
                       {BEAUTY_AVATAR_PRESETS.map((preset, idx) => (
                         <TouchableOpacity
                           key={idx}
@@ -2544,8 +2548,8 @@ export const GestorBeautyView: React.FC = () => {
                 <Text style={styles.modalCancelBtnText}>Fechar</Text>
               </TouchableOpacity>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
 
       {/* Modal de Confirmação In-App Universal (Compatível com Web/Android/iOS) */}
@@ -2581,6 +2585,7 @@ export const GestorBeautyView: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#FAF5F7',
   },
   header: {
@@ -3372,12 +3377,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.7)',
     justifyContent: 'center',
+    alignItems: 'center',
     padding: 16,
   },
   modalContent: {
     backgroundColor: '#FFF',
     borderRadius: 16,
     padding: 18,
+    width: '100%',
+    maxWidth: 460,
+    flexShrink: 1,
+    overflow: 'hidden',
     shadowColor: '#000',
     shadowOpacity: 0.2,
     shadowRadius: 10,
@@ -3386,6 +3396,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF',
     borderRadius: 16,
     padding: 18,
+    width: '100%',
+    maxWidth: 460,
+    flexShrink: 1,
+    overflow: 'hidden',
     shadowColor: '#000',
     shadowOpacity: 0.2,
     shadowRadius: 10,
