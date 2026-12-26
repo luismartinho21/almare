@@ -40,6 +40,26 @@ rules_version = '2';
 // Collection: settings
 // Document ID: 'businessConfig'
 // Fields: barberShopName, beautyShopName, pins (+ optional config)
+//
+// Collection: anamneses
+// Document ID: anamneseId (must match data.id)
+// Fields (GDPR / RGPD Special Category Health Data — restricted to staff/gestor/admin):
+//   - id: string (required, == docId, 1..150 chars, immutable)
+//   - branch: string (required, 'barber' | 'beauty')
+//   - clientName: string (required, 1..150 chars)
+//   - clientPhone: string (required, 3..50 chars)
+//   - staffName: string (required, 1..150 chars)
+//   - serviceName: string (required, 1..300 chars)
+//   - generalHealth: map (required, <= 50 keys)
+//   - barberAnswers: map (optional, <= 50 keys)
+//   - beautyAnswers: map (optional, <= 50 keys)
+//   - consentAccepted: bool (required, must be true)
+//   - consentText: string (required, 20..2000 chars)
+//   - consentAt: string (required, 10..60 chars, ISO timestamp)
+//   - signatureDataUrl: string (required, 50..350000 chars, base64 PNG signature)
+//   - createdAt: string (required, 10..60 chars, ISO timestamp, immutable on update)
+//   - notes: string (optional, <= 2000 chars)
+//   - staffId, appointmentId, clientBirthDate, clientEmail, updatedAt, createdByRole: optional metadata
 // =============================================================================
 
 service cloud.firestore {
@@ -219,6 +239,45 @@ service cloud.firestore {
         && isValidAppointmentStatus(data.status);
     }
 
+    function isValidAnamnese(data, docId) {
+      return data.keys().hasAll([
+          'id',
+          'branch',
+          'clientName',
+          'clientPhone',
+          'staffName',
+          'serviceName',
+          'generalHealth',
+          'consentAccepted',
+          'consentText',
+          'consentAt',
+          'signatureDataUrl',
+          'createdAt'
+        ])
+        && data.keys().size() <= 30
+        && data.id is string && data.id == docId && data.id.size() >= 1 && data.id.size() <= 150
+        && isValidBranch(data.branch)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150
+        && data.clientPhone is string && data.clientPhone.size() >= 3 && data.clientPhone.size() <= 50
+        && data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 150
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 300
+        && data.generalHealth is map && data.generalHealth.size() <= 50
+        && (!('barberAnswers' in data) || data.barberAnswers == null || (data.barberAnswers is map && data.barberAnswers.size() <= 50))
+        && (!('beautyAnswers' in data) || data.beautyAnswers == null || (data.beautyAnswers is map && data.beautyAnswers.size() <= 50))
+        && data.consentAccepted is bool && data.consentAccepted == true
+        && data.consentText is string && data.consentText.size() >= 20 && data.consentText.size() <= 2000
+        && data.consentAt is string && data.consentAt.size() >= 10 && data.consentAt.size() <= 60
+        && data.signatureDataUrl is string && data.signatureDataUrl.size() >= 50 && data.signatureDataUrl.size() <= 350000
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 60
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 2000))
+        && (!('staffId' in data) || data.staffId == null || (data.staffId is string && data.staffId.size() <= 150))
+        && (!('appointmentId' in data) || data.appointmentId == null || (data.appointmentId is string && data.appointmentId.size() <= 150))
+        && (!('clientBirthDate' in data) || data.clientBirthDate == null || (data.clientBirthDate is string && data.clientBirthDate.size() <= 50))
+        && (!('clientEmail' in data) || data.clientEmail == null || (data.clientEmail is string && data.clientEmail.size() <= 200))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 60))
+        && (!('createdByRole' in data) || data.createdByRole == null || (data.createdByRole is string && data.createdByRole.size() <= 50));
+    }
+
     // =========================================================================
     // 1. COLEÇÃO: appointments (Marcações Completas — Gestor / Staff)
     // - Leitura restrita a staff ou superior (proteção PII / RGPD)
@@ -278,6 +337,22 @@ service cloud.firestore {
         && isManagerOrAdmin()
         && isValidBusinessConfig(request.resource.data);
       allow delete: if false;
+    }
+
+    // =========================================================================
+    // 5. COLEÇÃO: anamneses (Fichas de Anamnese — Dados de Saúde RGPD Art. 9.º)
+    // - ESTRITAMENTE PRIVADA: proibida leitura ou escrita pública (apenas staff/gestor/admin autenticados)
+    // - Exige consentimento explícito assinado (consentAccepted == true + assinatura digital)
+    // - Eliminação física permitida a profissionais autorizados para cumprir direito ao apagamento (RGPD)
+    // =========================================================================
+    match /anamneses/{anamneseId} {
+      allow read: if isStaffOrAbove();
+      allow create: if isStaffOrAbove()
+        && isValidAnamnese(request.resource.data, anamneseId);
+      allow update: if isStaffOrAbove()
+        && isValidAnamnese(request.resource.data, anamneseId)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isStaffOrAbove();
     }
 
     // =========================================================================
