@@ -98,9 +98,12 @@
         });
         window.addEventListener('load', function () {
           navigator.serviceWorker
-            .register('/sw.js', { updateViaCache: 'none' })
+            .register('/sw.js?v=31', { updateViaCache: 'none' })
             .then(function (reg) {
               reg.update().catch(function () {});
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
             })
             .catch(function () {});
         });

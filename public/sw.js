@@ -1,8 +1,5 @@
-const CACHE_NAME = 'almare-pwa-v30';
+const CACHE_NAME = 'almare-pwa-v31';
 const PRECACHE_URLS = [
-  '/',
-  '/privacy.html',
-  '/terms.html',
   '/manifest.json',
   '/icon-192.png',
   '/icon-512.png',
@@ -43,8 +40,19 @@ self.addEventListener('fetch', (event) => {
   // Nunca interferir com pedidos externos (Firebase/Firestore, WhatsApp, etc.)
   if (url.origin !== self.location.origin) return;
 
+  // Para documentos HTML e scripts principais, forçar bypass da cache HTTP do browser no PC
+  const isDocOrScript =
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js');
+
+  const fetchReq = isDocOrScript
+    ? new Request(event.request, { cache: 'no-cache' })
+    : event.request;
+
   event.respondWith(
-    fetch(event.request)
+    fetch(fetchReq)
       .then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200) {
           const responseClone = networkResponse.clone();
