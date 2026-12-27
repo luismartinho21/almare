@@ -1,4 +1,4 @@
-const CACHE_NAME = 'almare-pwa-v31';
+const CACHE_NAME = 'almare-pwa-v32';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/icon-192.png',
