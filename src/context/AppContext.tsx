@@ -4,6 +4,7 @@ import {
   SalonBranch,
   UserRole,
   Service,
+  ServiceZoneOption,
   StaffMember,
   Appointment,
   ClientHistoryNote,
@@ -91,6 +92,7 @@ interface AppContextType {
     paymentOptions?: {
       depositPercent?: 50 | 100;
       paymentStatus?: Appointment['paymentStatus'];
+      zoneSelections?: Record<string, ServiceZoneOption[]>;
     }
   ) => Promise<Appointment>;
 
@@ -513,11 +515,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     paymentOptions?: {
       depositPercent?: 50 | 100;
       paymentStatus?: Appointment['paymentStatus'];
+      zoneSelections?: Record<string, ServiceZoneOption[]>;
     }
   ): Promise<Appointment> => {
     const basePrice = selectedServices.reduce((acc, s) => acc + s.price, 0);
-    const totalPrice = basePrice + (experienceSelection?.priceSupplement || 0);
-    const totalDuration = selectedServices.reduce((acc, s) => acc + s.durationMinutes, 0);
+    const zonePriceSupp = paymentOptions?.zoneSelections
+      ? Object.values(paymentOptions.zoneSelections).reduce(
+          (sum, zs) => sum + zs.reduce((zSum, z) => zSum + (z.priceSupplement || 0), 0),
+          0
+        )
+      : 0;
+    const zoneDurSupp = paymentOptions?.zoneSelections
+      ? Object.values(paymentOptions.zoneSelections).reduce(
+          (sum, zs) => sum + zs.reduce((zSum, z) => zSum + (z.durationSupplement || 0), 0),
+          0
+        )
+      : 0;
+    const totalPrice = basePrice + (experienceSelection?.priceSupplement || 0) + zonePriceSupp;
+    const totalDuration = selectedServices.reduce((acc, s) => acc + s.durationMinutes, 0) + zoneDurSupp;
     const joinedNames = selectedServices.map(s => s.name).join(' + ');
     const primaryId = selectedServices[0]?.id || 'custom';
 
@@ -555,6 +570,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       servicePrice: totalPrice,
       serviceDuration: totalDuration,
       servicesList: selectedServices,
+      ...(paymentOptions?.zoneSelections && Object.keys(paymentOptions.zoneSelections).length > 0
+        ? { selectedZonesMap: paymentOptions.zoneSelections }
+        : {}),
       experienceSelection: experienceSelection || undefined,
       experiencePaymentStatus: isCoupleExperience ? 'pending' : undefined,
       linkedAppointmentId: partnerId,

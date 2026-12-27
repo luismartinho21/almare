@@ -571,7 +571,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
             }}
           >
             <Text style={{ fontSize: 9.5, fontWeight: '900', color: isBeauty ? '#4338CA' : '#A5B4FC', letterSpacing: 0.4 }}>
-              💳 RECEBIDO ONLINE (STRIPE)
+              💳 RECEBIDO ONLINE (MB WAY / CARTÃO)
             </Text>
             <Text style={{ fontSize: 15, fontWeight: '900', color: isBeauty ? '#312E81' : '#FFFFFF', marginTop: 2 }}>
               {paymentSplitMetrics.onlineReceivedMonth.toFixed(2)} €

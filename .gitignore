@@ -41,5 +41,6 @@ yarn-error.*
 /android
 cloudflared.exe
 
-# Google Play Service Account key (NEVER commit)
+# Google Play Service Account key & local archives (NEVER commit)
 google-play-service-account.json
+*.zip

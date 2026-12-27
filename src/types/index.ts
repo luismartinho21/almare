@@ -133,6 +133,7 @@ export interface Appointment {
   servicePrice: number;    // Grand total price (€)
   serviceDuration: number; // Grand total duration (min)
   servicesList?: Service[]; // Full array of selected services
+  selectedZonesMap?: Record<string, ServiceZoneOption[]>; // Zonas selecionadas por serviço (suplementos de preço/duração)
   experienceSelection?: BookingExperienceSelection; // Detalhes do restaurante e menu escolhidos
   experiencePaymentStatus?: 'pending' | 'client_reported_paid' | 'paid'; // Estado do pagamento NIB/IBAN ou Entidade/Referência
   paymentReportedAt?: string; // Data/hora em que o cliente indicou que pagou

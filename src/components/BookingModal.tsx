@@ -12,7 +12,7 @@ import {
   Linking,
   Platform,
 } from 'react-native';
-import { SalonBranch, Service, StaffMember, BookingExperienceSelection } from '../types';
+import { SalonBranch, Service, ServiceZoneOption, StaffMember, BookingExperienceSelection } from '../types';
 import { Theme } from '../constants/theme';
 import { calculateDepositBreakdown } from '../services/stripeService';
 
@@ -28,6 +28,7 @@ interface BookingModalProps {
   date: string;
   timeSlot: string;
   experienceSelection?: BookingExperienceSelection;
+  zoneSelections?: Record<string, ServiceZoneOption[]>;
   stripeEnabled?: boolean;
   onConfirmBooking: (
     clientName: string,
@@ -48,6 +49,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   date,
   timeSlot,
   experienceSelection,
+  zoneSelections,
   stripeEnabled = false,
   onConfirmBooking,
 }) => {
@@ -70,10 +72,25 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     );
   const depositPercent: 50 | 100 = isSignatureBooking ? 100 : 50;
 
+  const zonePriceSupp = zoneSelections
+    ? Object.values(zoneSelections).reduce(
+        (sum, zs) => sum + zs.reduce((zSum, z) => zSum + (z.priceSupplement || 0), 0),
+        0
+      )
+    : 0;
+  const zoneDurSupp = zoneSelections
+    ? Object.values(zoneSelections).reduce(
+        (sum, zs) => sum + zs.reduce((zSum, z) => zSum + (z.durationSupplement || 0), 0),
+        0
+      )
+    : 0;
+
   const totalPrice =
     selectedServices.reduce((sum, s) => sum + s.price, 0) +
-    (experienceSelection?.priceSupplement || 0);
-  const totalDuration = selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0);
+    (experienceSelection?.priceSupplement || 0) +
+    zonePriceSupp;
+  const totalDuration =
+    selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0) + zoneDurSupp;
   const activeSplit = calculateDepositBreakdown(totalPrice, depositPercent);
 
   const handleSubmit = async () => {

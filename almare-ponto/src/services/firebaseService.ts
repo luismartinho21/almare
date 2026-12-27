@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from 'firebase/app';
+import { getAuth, signInWithCustomToken } from 'firebase/auth';
 import { getFirestore, collection, getDocs, doc, getDoc } from 'firebase/firestore';
-import { Appointment, ManagerPins, StaffMember } from '../types';
+import { Appointment, ManagerPins, ManagerScope, StaffMember } from '../types';
 
 const ALMARE_FIREBASE_CONFIG = {
   apiKey: 'AIzaSyBmW_MhPT22CWpXvQMw-S8fYLjnWUzJuIw',
@@ -12,7 +13,44 @@ const ALMARE_FIREBASE_CONFIG = {
 };
 
 const app = getApps().length ? getApps()[0] : initializeApp(ALMARE_FIREBASE_CONFIG);
+const auth = getAuth(app);
 const db = getFirestore(app);
+const VERIFY_PIN_URL = 'https://europe-west1-almare-553e8.cloudfunctions.net/stripeApi/verify-pin';
+
+export async function signInPontoManagerWithPin(
+  pin: string,
+  fallbackPins: ManagerPins
+): Promise<{ ok: true; scope: ManagerScope } | { ok: false; error: string }> {
+  const clean = pin.trim();
+  try {
+    const res = await fetch(VERIFY_PIN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: clean }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.customToken) {
+      const role = String(data.role || '');
+      if (role !== 'admin' && role !== 'gestor_barber' && role !== 'gestor_beauty') {
+        return { ok: false, error: 'Apenas PIN de Gestor ou Administrador.' };
+      }
+      await signInWithCustomToken(auth, data.customToken);
+      const scope: ManagerScope =
+        role === 'gestor_barber' ? 'barber' : role === 'gestor_beauty' ? 'beauty' : 'admin';
+      return { ok: true, scope };
+    }
+    if (res.status === 401 || res.status === 429) {
+      return { ok: false, error: data?.error || 'PIN de gestor incorreto.' };
+    }
+  } catch {
+    // Fallback offline para PINs locais se sem rede
+  }
+
+  if (clean && clean === fallbackPins.adminPin) return { ok: true, scope: 'admin' };
+  if (clean && clean === fallbackPins.gestorBarberPin) return { ok: true, scope: 'barber' };
+  if (clean && clean === fallbackPins.gestorBeautyPin) return { ok: true, scope: 'beauty' };
+  return { ok: false, error: 'PIN de gestor incorreto.' };
+}
 
 export const DEFAULT_MANAGER_PINS: ManagerPins = {
   adminPin: '9999',

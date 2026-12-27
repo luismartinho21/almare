@@ -177,13 +177,7 @@ export const rescheduleClientAppointment = async (
     reminderNotified: false,
   };
 
-  // Tenta atualização atómica direta no Firestore (funciona no plano Spark e Blaze, validada pelas firestore.rules)
-  const savedAtomic = await cloudRescheduleAppointmentAtomic(updatedApp, null);
-  if (savedAtomic) {
-    return { ok: true, appointment: updatedApp };
-  }
-
-  // Fallback para Cloud Function (se Blaze ativo)
+  // 1. Primário: Cloud Function transacional segura (valida telemóvel, conflitos e move parceiro Experiência a 2)
   const base = resolveBaseUrl(apiBaseUrl);
   try {
     const response = await fetch(`${base}/client-reschedule-appointment`, {
@@ -194,24 +188,40 @@ export const rescheduleClientAppointment = async (
         clientPhone: appointment.clientPhone.trim(),
         newDate,
         newTimeSlot,
+        newStaffId: params.newStaffId,
+        newStaffName: params.newStaffName,
+        newServiceId: params.newServiceId,
+        newServiceName: params.newServiceName,
+        newServicePrice: params.newServicePrice,
+        newServiceDuration: params.newServiceDuration,
       }),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data?.ok) {
+    if (response.ok && data?.ok) {
+      return {
+        ok: true,
+        appointment: data.appointment as Appointment,
+      };
+    }
+    if (response.status >= 400 && response.status < 500) {
       return {
         ok: false,
         error: data?.error || 'Não foi possível remarcar a marcação.',
         code: data?.code,
       };
     }
-    return {
-      ok: true,
-      appointment: data.appointment as Appointment,
-    };
   } catch {
-    return {
-      ok: false,
-      error: 'Sem ligação ao servidor. Verifique a sua ligação à internet e tente novamente.',
-    };
+    // Fallback offline/direto apenas se o servidor não responder
   }
+
+  // 2. Fallback: atualização atómica direta no Firestore (validada pelas firestore.rules)
+  const savedAtomic = await cloudRescheduleAppointmentAtomic(updatedApp, null);
+  if (savedAtomic) {
+    return { ok: true, appointment: updatedApp };
+  }
+
+  return {
+    ok: false,
+    error: 'Sem ligação ao servidor. Verifique a sua ligação à internet e tente novamente.',
+  };
 };

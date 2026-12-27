@@ -130,6 +130,7 @@ export const App: React.FC = () => {
             setManagerScope(scope);
             setShowPinModal(false);
             setMode('manager');
+            syncCloud();
           }}
           onClose={() => setShowPinModal(false)}
         />

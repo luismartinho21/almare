@@ -666,4 +666,4 @@ export const stripeApi = onRequest(
 );
 
 export { analyzeHaircut } from './haircutAnalysis';
-export { ifthenpayApi } from './ifthenpay';
+export { ifthenpayApi, expireUnpaidAppointments } from './ifthenpay';

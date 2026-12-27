@@ -477,13 +477,34 @@ export const ClientRescheduleModal: React.FC<ClientRescheduleModalProps> = ({
                     </Text>
                     <Text style={styles.blockedText}>
                       {lookupResult?.blockReason === 'under_24h'
-                        ? 'A remarcação automática só está disponível até 24 horas antes da marcação. Fale diretamente connosco no WhatsApp para verificarmos disponibilidade.'
+                        ? 'A remarcação e o reembolso automáticos só estão disponíveis até 24 horas antes da marcação. Fale diretamente connosco no WhatsApp para verificarmos disponibilidade.'
                         : lookupResult?.blockReason === 'limit_reached'
-                        ? 'Cada marcação permite 1 remarcação automática pelo cliente. Para nova alteração, contacte o salão pelo WhatsApp.'
+                        ? 'Cada marcação permite 1 remarcação automática pelo cliente. Para nova alteração de horário contacte o salão pelo WhatsApp, ou se preferir pode cancelar abaixo (com reembolso automático se faltarem ≥ 24h).'
                         : 'Esta marcação já foi cancelada ou concluída.'}
                     </Text>
+                    {activeApp.status === 'confirmed' && (lookupResult?.hoursRemaining ?? 0) >= 24 && (
+                      <TouchableOpacity
+                        style={[
+                          styles.primaryBtn,
+                          { backgroundColor: '#DC2626', marginTop: 12 },
+                        ]}
+                        onPress={handleCancelAndRefundClient}
+                        disabled={loadingSave}
+                        activeOpacity={0.85}
+                      >
+                        {loadingSave ? (
+                          <ActivityIndicator color="#FFFFFF" size="small" />
+                        ) : (
+                          <Text style={styles.primaryBtnText}>
+                            {activeApp.paymentStatus === 'paid' || activeApp.paymentStatus === 'deposit_paid'
+                              ? `❌ Cancelar & Reembolsar Automaticamente (${(activeApp.amountPaid || activeApp.servicePrice * 0.5).toFixed(2)} €)`
+                              : '❌ Cancelar Marcação'}
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity
-                      style={[styles.primaryBtn, { backgroundColor: '#16A34A', marginTop: 12 }]}
+                      style={[styles.primaryBtn, { backgroundColor: '#16A34A', marginTop: 10 }]}
                       onPress={() => openSalonWhatsApp(activeApp)}
                     >
                       <Text style={styles.primaryBtnText}>💬 Contactar Salão via WhatsApp</Text>

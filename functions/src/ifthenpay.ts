@@ -1,4 +1,5 @@
 import { onRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import * as logger from 'firebase-functions/logger';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -85,10 +86,14 @@ const resolveRequiredDepositPercent = async (appointment: AppointmentDoc): Promi
   return 50;
 };
 
-/** O orderId da Ifthenpay tem máx. 15 caracteres: 13 dígitos do id + 1 carácter da tentativa. */
+/**
+ * O orderId da Ifthenpay tem máx. 15 caracteres:
+ * 6 dígitos do id + 6 caracteres de entropia temporal + tentativa -> zero colisões mesmo se a BD for limpa.
+ */
 const buildOrderId = (appointmentId: string, attempt: number): string => {
-  const digits = appointmentId.replace(/\D/g, '').slice(-13);
-  return `${digits}${attempt.toString(36)}`.slice(0, 15);
+  const digits = appointmentId.replace(/\D/g, '').slice(-6) || '0';
+  const entropy = Date.now().toString(36).slice(-6).toUpperCase();
+  return `${digits}${entropy}${attempt.toString(36).toUpperCase()}`.slice(0, 15);
 };
 
 /** Converte para o formato exigido pela API: 351#912345678 */
@@ -449,6 +454,32 @@ const handleCcardReturn = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
+    // Validação criptográfica HMAC-SHA256 da assinatura `sk` enviada pela Ifthenpay (id + amount + requestId)
+    const ccardKey = process.env.IFTHENPAY_CCARD_KEY?.trim();
+    if (!ccardKey) {
+      logger.error('[ifthenpay] ccard-return sem IFTHENPAY_CCARD_KEY configurada');
+      res.status(500).send(renderReturnPage('Erro de Configuração', 'Chave de verificação indisponível no servidor.', false));
+      return;
+    }
+    const rawAmountStr = String(req.query.amount ?? '');
+    const expectedSkRaw = crypto
+      .createHmac('sha256', ccardKey)
+      .update(`${orderId}${rawAmountStr}${requestId}`)
+      .digest('hex');
+    const expectedSkFixed = crypto
+      .createHmac('sha256', ccardKey)
+      .update(`${orderId}${amount.toFixed(2)}${requestId}`)
+      .digest('hex');
+    const normalizedSk = sk.trim().toLowerCase();
+    if (
+      !safeEqual(normalizedSk, expectedSkRaw.toLowerCase()) &&
+      !safeEqual(normalizedSk, expectedSkFixed.toLowerCase())
+    ) {
+      logger.warn('[ifthenpay] ccard-return assinatura HMAC sk inválida', { orderId });
+      res.status(403).send(renderReturnPage('Assinatura Inválida', 'Não foi possível confirmar a assinatura criptográfica do pagamento.', false));
+      return;
+    }
+
     const query = await db
       .collection('appointments')
       .where('ifthenpayOrderId', '==', orderId)
@@ -769,3 +800,68 @@ app.get('/callback', handleCallback);
 
 // Base URL: https://europe-west1-almare-553e8.cloudfunctions.net/ifthenpayApi
 export const ifthenpayApi = onRequest({ region: REGION, cors: false, maxInstances: 10 }, app);
+
+/**
+ * Limpeza automática no servidor (a cada 5 minutos):
+ * Cancela reservas com pagamento online Ifthenpay `pending` há mais de 15 minutos
+ * mesmo que o cliente tenha fechado o navegador/telemóvel antes do temporizador local terminar.
+ */
+export const expireUnpaidAppointments = onSchedule(
+  {
+    region: REGION,
+    schedule: 'every 5 minutes',
+    maxInstances: 1,
+  },
+  async () => {
+    const cutoffIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const pendingSnap = await db
+      .collection('appointments')
+      .where('paymentStatus', '==', 'pending')
+      .get();
+
+    if (pendingSnap.empty) return;
+
+    const batch = db.batch();
+    let expiredCount = 0;
+
+    for (const docSnap of pendingSnap.docs) {
+      const data = docSnap.data() as Record<string, unknown>;
+      if (data.status !== 'confirmed') continue;
+      if (data.isExperiencePartnerSlot) continue;
+      // Só expira reservas de pagamento imediato Ifthenpay (não expira pré-reservas NIB/IBAN Concierge 24h)
+      if (data.paymentProvider !== 'ifthenpay' && !data.ifthenpayOrderId) continue;
+
+      const createdAt = typeof data.createdAt === 'string' ? data.createdAt : '';
+      if (!createdAt || createdAt > cutoffIso) continue;
+
+      batch.set(
+        docSnap.ref,
+        {
+          status: 'cancelled',
+          notes: `${String(data.notes || '')} [Cancelada automaticamente: pagamento online não concluído em 15 min]`.trim(),
+        },
+        { merge: true }
+      );
+      batch.set(db.collection('bookedSlots').doc(docSnap.id), { status: 'cancelled' }, { merge: true });
+
+      if (typeof data.linkedAppointmentId === 'string' && data.linkedAppointmentId) {
+        batch.set(
+          db.collection('appointments').doc(data.linkedAppointmentId),
+          { status: 'cancelled' },
+          { merge: true }
+        );
+        batch.set(
+          db.collection('bookedSlots').doc(data.linkedAppointmentId),
+          { status: 'cancelled' },
+          { merge: true }
+        );
+      }
+      expiredCount++;
+    }
+
+    if (expiredCount > 0) {
+      await batch.commit();
+      logger.info('[ifthenpay] Reservas expiradas limpas automaticamente', { expiredCount });
+    }
+  }
+);

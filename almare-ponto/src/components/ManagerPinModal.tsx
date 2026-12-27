@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, X } from 'lucide-react';
 import { ManagerPins, ManagerScope } from '../types';
+import { signInPontoManagerWithPin } from '../services/firebaseService';
 
 interface ManagerPinModalProps {
   managerPins: ManagerPins;
@@ -15,19 +16,19 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
 }) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const entered = pin.trim();
-
-    if (entered && entered === managerPins.adminPin) {
-      onSuccess('admin');
-    } else if (entered && entered === managerPins.gestorBarberPin) {
-      onSuccess('barber');
-    } else if (entered && entered === managerPins.gestorBeautyPin) {
-      onSuccess('beauty');
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    const res = await signInPontoManagerWithPin(pin, managerPins);
+    setLoading(false);
+    if (res.ok) {
+      onSuccess(res.scope);
     } else {
-      setError('PIN de gestor incorreto.');
+      setError(res.error);
       setPin('');
     }
   };
@@ -64,8 +65,8 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
             style={styles.input}
           />
           {error && <div style={styles.error}>{error}</div>}
-          <button type="submit" style={styles.submitBtn}>
-            Entrar no Painel
+          <button type="submit" style={styles.submitBtn} disabled={loading}>
+            {loading ? 'A validar...' : 'Entrar no Painel'}
           </button>
         </form>
       </div>

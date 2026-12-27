@@ -588,8 +588,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
       bookingNotes,
       expSelection,
       ifthenpayActive
-        ? { depositPercent: enforcedDepositPercent, paymentStatus: 'pending' }
-        : { depositPercent: enforcedDepositPercent }
+        ? { depositPercent: enforcedDepositPercent, paymentStatus: 'pending', zoneSelections }
+        : { depositPercent: enforcedDepositPercent, zoneSelections }
     );
 
     // Dispara automaticamente o pedido de pagamento Ifthenpay escolhido (MB WAY ou Cartão)
@@ -1156,6 +1156,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({ onBackToHome }
             ? experienceSelections[selectedServices.find(s => s.experienceConfig?.enabled)!.id]
             : undefined
         }
+        zoneSelections={zoneSelections}
         stripeEnabled={onlinePaymentReady}
         onConfirmBooking={handleConfirmBooking}
       />

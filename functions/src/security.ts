@@ -180,6 +180,14 @@ export const verifyAuthToken = async (
 interface ServiceCatalogDoc {
   id: string;
   price?: number;
+  zoneConfig?: {
+    enabled?: boolean;
+    zones?: Array<{
+      id?: string;
+      name?: string;
+      priceSupplement?: number;
+    }>;
+  };
   experienceConfig?: {
     enabled?: boolean;
     restaurants?: Array<{
@@ -196,6 +204,10 @@ interface AppointmentPriceInput {
   serviceId?: string;
   servicePrice?: number;
   servicesList?: Array<{ id?: string }>;
+  selectedZonesMap?: Record<
+    string,
+    Array<{ id?: string; name?: string; priceSupplement?: number }>
+  >;
   experienceSelection?: {
     restaurantName?: string;
     menuName?: string;
@@ -227,6 +239,7 @@ export const computeServerAppointmentPrice = async (
 
   let catalogTotal = 0;
   let validSupplement = 0;
+  let validZoneSupplement = 0;
 
   for (const snap of snaps) {
     if (!snap.exists) continue;
@@ -234,6 +247,25 @@ export const computeServerAppointmentPrice = async (
     const price = Number(svc.price);
     if (Number.isFinite(price) && price > 0) {
       catalogTotal += price;
+    }
+
+    // Valida suplementos de zonas selecionadas contra o catálogo oficial do serviço
+    const chosenZones = appointment.selectedZonesMap?.[snap.id];
+    if (
+      Array.isArray(chosenZones) &&
+      chosenZones.length > 0 &&
+      svc.zoneConfig?.enabled &&
+      Array.isArray(svc.zoneConfig.zones)
+    ) {
+      for (const cz of chosenZones) {
+        const matchedZone = svc.zoneConfig.zones.find(
+          z => (z.id && cz.id && z.id === cz.id) || (z.name && cz.name && z.name === cz.name)
+        );
+        const zSup = Number(matchedZone?.priceSupplement);
+        if (Number.isFinite(zSup) && zSup > 0) {
+          validZoneSupplement += zSup;
+        }
+      }
     }
 
     // Valida suplemento de experiência contra os menus oficiais configurados no serviço
@@ -270,5 +302,5 @@ export const computeServerAppointmentPrice = async (
     }
   }
 
-  return Number((catalogTotal + validSupplement).toFixed(2));
+  return Number((catalogTotal + validSupplement + validZoneSupplement).toFixed(2));
 };

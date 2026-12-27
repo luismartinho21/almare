@@ -221,7 +221,18 @@ export const createClientLookupHandler = (db: Firestore) => {
 export const createClientRescheduleHandler = (db: Firestore) => {
   return async (req: Request, res: Response): Promise<void> => {
     try {
-      const { appointmentId, clientPhone, newDate, newTimeSlot } = req.body || {};
+      const {
+        appointmentId,
+        clientPhone,
+        newDate,
+        newTimeSlot,
+        newStaffId,
+        newStaffName,
+        newServiceId,
+        newServiceName,
+        newServicePrice,
+        newServiceDuration,
+      } = req.body || {};
       const rawId = typeof appointmentId === 'string' ? appointmentId.trim() : '';
       const cleanId = /^alm-\d+$/i.test(rawId) ? rawId.toUpperCase() : rawId;
       const cleanPhone = normalizePhoneDigits(typeof clientPhone === 'string' ? clientPhone : '');
@@ -278,11 +289,40 @@ export const createClientRescheduleHandler = (db: Firestore) => {
           throw new HttpError(400, 'Esta marcação já não se encontra ativa para remarcação.');
         }
 
-        if (app.date === targetDate && app.timeSlot === targetSlot) {
-          throw new HttpError(400, 'Escolha uma data ou hora diferente da atual.');
+        const targetStaffId =
+          typeof newStaffId === 'string' && newStaffId.trim() ? newStaffId.trim() : app.staffId;
+        const targetStaffName =
+          typeof newStaffName === 'string' && newStaffName.trim()
+            ? newStaffName.trim()
+            : app.staffName;
+        const targetServiceId =
+          typeof newServiceId === 'string' && newServiceId.trim()
+            ? newServiceId.trim()
+            : app.serviceId;
+        const targetServiceName =
+          typeof newServiceName === 'string' && newServiceName.trim()
+            ? newServiceName.trim()
+            : app.serviceName;
+        const targetServicePrice =
+          typeof newServicePrice === 'number' && Number.isFinite(newServicePrice) && newServicePrice >= 0
+            ? newServicePrice
+            : app.servicePrice;
+        const duration =
+          typeof newServiceDuration === 'number' &&
+          Number.isFinite(newServiceDuration) &&
+          newServiceDuration > 0
+            ? newServiceDuration
+            : Number(app.serviceDuration) || 30;
+
+        if (
+          app.date === targetDate &&
+          app.timeSlot === targetSlot &&
+          app.staffId === targetStaffId &&
+          app.serviceId === targetServiceId
+        ) {
+          throw new HttpError(400, 'Escolha uma data, hora, profissional ou serviço diferente do atual.');
         }
 
-        const duration = Number(app.serviceDuration) || 30;
         const linkedId = app.linkedAppointmentId;
         const partnerRef = linkedId ? db.collection('appointments').doc(linkedId) : null;
         const partnerSnap = partnerRef ? await tx.get(partnerRef) : null;
@@ -307,7 +347,7 @@ export const createClientRescheduleHandler = (db: Firestore) => {
             return sStart >= 0 && intervalsOverlap(newStartMins, duration, sStart, sDur);
           });
 
-        if (hasConflict(app.staffId)) {
+        if (hasConflict(targetStaffId)) {
           throw new HttpError(
             409,
             'Esse horário acabou de ser ocupado. Por favor, selecione outro horário livre.',
@@ -366,6 +406,12 @@ export const createClientRescheduleHandler = (db: Firestore) => {
         const mainUpdate = {
           date: targetDate,
           timeSlot: targetSlot,
+          staffId: targetStaffId,
+          staffName: targetStaffName,
+          serviceId: targetServiceId,
+          serviceName: targetServiceName,
+          servicePrice: targetServicePrice,
+          serviceDuration: duration,
           rescheduleCount: nextCount,
           rescheduledAt: nowIso,
           rescheduledBy: 'client' as const,
@@ -379,7 +425,7 @@ export const createClientRescheduleHandler = (db: Firestore) => {
         tx.set(mainSlotRef, {
           id: app.id,
           branch: app.branch,
-          staffId: app.staffId,
+          staffId: targetStaffId,
           date: targetDate,
           timeSlot: targetSlot,
           serviceDuration: duration,
