@@ -37,6 +37,7 @@ import { ZoneConfigSection } from '../components/ZoneConfigSection';
 import { CancelRefundModal } from '../components/CancelRefundModal';
 import { GestorRescheduleModal } from '../components/GestorRescheduleModal';
 import { GestorAgendaCalendar } from '../components/GestorAgendaCalendar';
+import { GestorAppointmentDetailModal } from '../components/GestorAppointmentDetailModal';
 import { getStripePaymentBadgeInfo } from '../services/stripeService';
 import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
@@ -79,6 +80,9 @@ export const GestorBarberView: React.FC = () => {
   const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
   const [cancelTargetApp, setCancelTargetApp] = useState<Appointment | null>(null);
   const [rescheduleTargetApp, setRescheduleTargetApp] = useState<Appointment | null>(null);
+  const [detailTargetApp, setDetailTargetApp] = useState<Appointment | null>(null);
+  const [detailInitialEdit, setDetailInitialEdit] = useState<boolean>(false);
+  const [detailInitialRemove, setDetailInitialRemove] = useState<boolean>(false);
   const mainScrollRef = useRef<ScrollView>(null);
   const [dateFilter, setDateFilter] = useState<'today' | 'custom' | 'past' | 'future' | 'all'>('today');
   const [customDate, setCustomDate] = useState<string>(getTodayDateString());
@@ -836,6 +840,11 @@ export const GestorBarberView: React.FC = () => {
                 branch="barber"
                 appointments={appointments}
                 staff={staff}
+                onSelectAppointment={app => {
+                  setDetailInitialEdit(false);
+                  setDetailInitialRemove(false);
+                  setDetailTargetApp(app);
+                }}
                 onReschedule={app => setRescheduleTargetApp(app)}
                 onComplete={app => updateAppointmentStatus(app.id, 'completed')}
                 onCancel={app => setCancelTargetApp(app)}
@@ -1068,6 +1077,14 @@ export const GestorBarberView: React.FC = () => {
                   key={app.id}
                   style={[styles.appCard, isHighlighted && styles.appCardHighlighted]}
                 >
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() => {
+                      setDetailInitialEdit(false);
+                      setDetailInitialRemove(false);
+                      setDetailTargetApp(app);
+                    }}
+                  >
                   <View style={styles.appCardHeader}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <View style={styles.timeBadge}>
@@ -1107,13 +1124,23 @@ export const GestorBarberView: React.FC = () => {
 
                   <Text style={styles.clientName}>{app.clientName}</Text>
                   <Text style={styles.clientPhone}>Tel: {app.clientPhone}</Text>
+                  </TouchableOpacity>
 
                   <View style={styles.detailsBox}>
-                    <Text style={styles.serviceName}>{app.serviceName}</Text>
-                    <Text style={styles.staffName}>Profissional: {app.staffName}</Text>
-                    <Text style={styles.priceDuration}>
-                      {app.servicePrice.toFixed(2)} € • {app.serviceDuration} min • Data: {app.date}
-                    </Text>
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={styles.serviceName}>{app.serviceName}</Text>
+                      <Text style={styles.staffName}>Profissional: {app.staffName}</Text>
+                      <Text style={styles.priceDuration}>
+                        {app.servicePrice.toFixed(2)} € • {app.serviceDuration} min • Data: {app.date}
+                      </Text>
+                    </TouchableOpacity>
                     {(() => {
                       const stripeBadge = getStripePaymentBadgeInfo(app);
                       if (!stripeBadge) return null;
@@ -1279,10 +1306,48 @@ export const GestorBarberView: React.FC = () => {
                   </View>
 
                   {/* Action Buttons */}
-                  <View style={styles.actionsRow}>
+                  <View style={[styles.actionsRow, { flexWrap: 'wrap', gap: 6 }]}>
+                    <TouchableOpacity
+                      style={[
+                        styles.notifyBtn,
+                        {
+                          backgroundColor: '#24242F',
+                          borderWidth: 1,
+                          borderColor: '#D4AF37',
+                          marginRight: 0,
+                        },
+                      ]}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={[styles.notifyBtnText, { color: '#FDE68A' }]}>🔍 Detalhes & Valores</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.notifyBtn,
+                        {
+                          backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                          borderWidth: 1,
+                          borderColor: '#38BDF8',
+                          marginRight: 0,
+                        },
+                      ]}
+                      onPress={() => {
+                        setDetailInitialEdit(true);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={[styles.notifyBtnText, { color: '#7DD3FC' }]}>✏️ Editar</Text>
+                    </TouchableOpacity>
+
                     {app.status === 'confirmed' && (
                       <TouchableOpacity
-                        style={styles.notifyBtn}
+                        style={[styles.notifyBtn, { marginRight: 0 }]}
                         onPress={() => {
                           const url = getGestorNotifyClientWhatsAppUrl(app, 'Almare Barber Shop');
                           Linking.openURL(url);
@@ -1294,7 +1359,7 @@ export const GestorBarberView: React.FC = () => {
 
                     {app.status === 'confirmed' && (
                       <TouchableOpacity
-                        style={[styles.notifyBtn, { borderColor: '#D4AF37', backgroundColor: 'rgba(212, 175, 55, 0.14)' }]}
+                        style={[styles.notifyBtn, { borderColor: '#D4AF37', borderWidth: 1, backgroundColor: 'rgba(212, 175, 55, 0.14)', marginRight: 0 }]}
                         onPress={() => setRescheduleTargetApp(app)}
                       >
                         <Text style={[styles.notifyBtnText, { color: '#FDE68A' }]}>📅 Remarcar</Text>
@@ -1303,7 +1368,7 @@ export const GestorBarberView: React.FC = () => {
 
                     {app.status === 'confirmed' && (
                       <TouchableOpacity
-                        style={styles.completeBtn}
+                        style={[styles.completeBtn, { marginRight: 0 }]}
                         onPress={() => updateAppointmentStatus(app.id, 'completed')}
                       >
                         <Text style={styles.completeBtnText}>Concluir</Text>
@@ -1318,6 +1383,24 @@ export const GestorBarberView: React.FC = () => {
                         <Text style={styles.cancelBtnText}>Cancelar</Text>
                       </TouchableOpacity>
                     )}
+
+                    <TouchableOpacity
+                      style={[
+                        styles.cancelBtn,
+                        {
+                          backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                          borderWidth: 1,
+                          borderColor: '#EF4444',
+                        },
+                      ]}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(true);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={[styles.cancelBtnText, { color: '#FCA5A5' }]}>🗑️ Remover</Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
                 );
@@ -2597,6 +2680,21 @@ export const GestorBarberView: React.FC = () => {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <GestorAppointmentDetailModal
+        visible={Boolean(detailTargetApp)}
+        appointment={detailTargetApp}
+        variant="dark"
+        initialEditing={detailInitialEdit}
+        initialConfirmRemove={detailInitialRemove}
+        onClose={() => {
+          setDetailTargetApp(null);
+          setDetailInitialEdit(false);
+          setDetailInitialRemove(false);
+        }}
+        onOpenReschedule={app => setRescheduleTargetApp(app)}
+        onOpenCancelRefund={app => setCancelTargetApp(app)}
+      />
     </View>
   );
 };

@@ -20,6 +20,7 @@ interface GestorAgendaCalendarProps {
   onReschedule?: (appointment: Appointment) => void;
   onComplete?: (appointment: Appointment) => void;
   onCancel?: (appointment: Appointment) => void;
+  onSelectAppointment?: (appointment: Appointment) => void;
 }
 
 const START_HOUR = 9; // 09:00
@@ -70,6 +71,7 @@ export const GestorAgendaCalendar: React.FC<GestorAgendaCalendarProps> = ({
   onReschedule,
   onComplete,
   onCancel,
+  onSelectAppointment,
 }) => {
   const isBarber = branch === 'barber';
   const [viewMode, setViewMode] = useState<CalendarViewMode>('day');
@@ -457,7 +459,13 @@ export const GestorAgendaCalendar: React.FC<GestorAgendaCalendarProps> = ({
                           borderLeftColor: blockColors.border,
                         },
                       ]}
-                      onPress={() => setSelectedAppointment(app)}
+                      onPress={() => {
+                        if (onSelectAppointment) {
+                          onSelectAppointment(app);
+                        } else {
+                          setSelectedAppointment(app);
+                        }
+                      }}
                       activeOpacity={0.85}
                     >
                       <Text

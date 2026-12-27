@@ -306,7 +306,7 @@ service cloud.firestore {
     // 1. COLEÇÃO: appointments (Marcações Completas — Gestor / Staff)
     // - Leitura restrita a staff ou superior (proteção PII / RGPD)
     // - Criação pública permitida apenas com validação estrita anti-spoofing
-    // - Eliminação física bloqueada (as marcações são canceladas via status = 'cancelled')
+    // - Eliminação física restrita exclusivamente a Gestores/Admin (isManagerOrAdmin())
     // =========================================================================
     match /appointments/{appointmentId} {
       allow read: if isStaffOrAbove();
@@ -314,7 +314,7 @@ service cloud.firestore {
         || (isStaffOrAbove() && isValidAppointment(request.resource.data, appointmentId));
       allow update: if (isStaffOrAbove() && isValidAppointment(request.resource.data, appointmentId))
         || isValidClientAppointmentReschedule(request.resource.data, resource.data, appointmentId);
-      allow delete: if false;
+      allow delete: if isManagerOrAdmin();
     }
 
     // =========================================================================
@@ -330,7 +330,7 @@ service cloud.firestore {
           && resource.data.status == 'confirmed'
           && request.resource.data.status == 'confirmed'
           && request.resource.data.branch == resource.data.branch);
-      allow delete: if false;
+      allow delete: if isManagerOrAdmin();
     }
 
     // =========================================================================

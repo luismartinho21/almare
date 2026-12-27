@@ -42,6 +42,7 @@ import {
   subscribeToCloudStaff,
   subscribeToCloudConfig,
   cloudSaveAppointment,
+  cloudDeleteAppointment,
   cloudRescheduleAppointmentAtomic,
   generateNextSimpleAppointmentId,
   cloudSaveService,
@@ -97,6 +98,29 @@ interface AppContextType {
   ) => Promise<Appointment>;
 
   updateAppointmentStatus: (id: string, status: Appointment['status']) => Promise<void>;
+  updateAppointmentDetailsAsGestor: (
+    id: string,
+    updates: Partial<
+      Pick<
+        Appointment,
+        | 'clientName'
+        | 'clientPhone'
+        | 'serviceId'
+        | 'serviceName'
+        | 'servicePrice'
+        | 'serviceDuration'
+        | 'staffId'
+        | 'staffName'
+        | 'date'
+        | 'timeSlot'
+        | 'status'
+        | 'paymentStatus'
+        | 'amountPaid'
+        | 'notes'
+      >
+    >
+  ) => Promise<boolean>;
+  deleteAppointmentAsGestor: (id: string) => Promise<boolean>;
   rescheduleAppointmentAsGestor: (
     appointmentId: string,
     params: { date: string; timeSlot: string; staffId?: string }
@@ -904,6 +928,106 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const updateAppointmentDetailsAsGestor = async (
+    id: string,
+    updates: Partial<
+      Pick<
+        Appointment,
+        | 'clientName'
+        | 'clientPhone'
+        | 'serviceId'
+        | 'serviceName'
+        | 'servicePrice'
+        | 'serviceDuration'
+        | 'staffId'
+        | 'staffName'
+        | 'date'
+        | 'timeSlot'
+        | 'status'
+        | 'paymentStatus'
+        | 'amountPaid'
+        | 'notes'
+      >
+    >
+  ): Promise<boolean> => {
+    const targetItem = appointments.find(a => a.id === id);
+    if (!targetItem) return false;
+    const linkedId = targetItem.linkedAppointmentId;
+    const completedTimestamp =
+      updates.status === 'completed'
+        ? targetItem.completedAt || new Date().toISOString()
+        : updates.status
+        ? undefined
+        : targetItem.completedAt;
+
+    const updatedMain: Appointment = {
+      ...targetItem,
+      ...updates,
+      completedAt: completedTimestamp,
+    };
+
+    const partnerItem = linkedId ? appointments.find(a => a.id === linkedId) : undefined;
+    const updatedPartner: Appointment | undefined = partnerItem
+      ? {
+          ...partnerItem,
+          ...(updates.date ? { date: updates.date } : {}),
+          ...(updates.timeSlot ? { timeSlot: updates.timeSlot } : {}),
+          ...(typeof updates.serviceDuration === 'number'
+            ? { serviceDuration: updates.serviceDuration }
+            : {}),
+          ...(updates.status
+            ? {
+                status: updates.status,
+                completedAt: updates.status === 'completed' ? completedTimestamp : undefined,
+              }
+            : {}),
+          ...(updates.paymentStatus ? { paymentStatus: updates.paymentStatus } : {}),
+        }
+      : undefined;
+
+    const updatedList = appointments.map(app => {
+      if (app.id === id) return updatedMain;
+      if (updatedPartner && app.id === updatedPartner.id) return updatedPartner;
+      return app;
+    });
+
+    await saveAppointments(updatedList);
+    setAppointments(updatedList);
+
+    if (ownSessionBookingsRef.current.has(id)) {
+      ownSessionBookingsRef.current.set(id, updatedMain);
+    }
+    const okMain = await cloudSaveAppointment(updatedMain);
+    if (updatedPartner) {
+      if (ownSessionBookingsRef.current.has(updatedPartner.id)) {
+        ownSessionBookingsRef.current.set(updatedPartner.id, updatedPartner);
+      }
+      await cloudSaveAppointment(updatedPartner);
+    }
+    return okMain || !cloudConnected;
+  };
+
+  const deleteAppointmentAsGestor = async (id: string): Promise<boolean> => {
+    const targetItem = appointments.find(a => a.id === id);
+    const linkedId = targetItem?.linkedAppointmentId;
+
+    const updatedList = appointments.filter(
+      a => a.id !== id && (!linkedId || a.id !== linkedId)
+    );
+    await saveAppointments(updatedList);
+    setAppointments(updatedList);
+    ownSessionBookingsRef.current.delete(id);
+    if (linkedId) {
+      ownSessionBookingsRef.current.delete(linkedId);
+    }
+    if (targetItem) {
+      dismissGestorBookingAlert(targetItem.branch, id);
+    }
+
+    const okCloud = await cloudDeleteAppointment(id, linkedId);
+    return okCloud || !cloudConnected;
+  };
+
   const updateAppointmentReminder = async (id: string, reminderEnabled: boolean) => {
     const updated = appointments.map(app => (app.id === id ? { ...app, reminderEnabled } : app));
     await saveAppointments(updated);
@@ -1075,6 +1199,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         connectCloudWithCredentials,
         createAppointment,
         updateAppointmentStatus,
+        updateAppointmentDetailsAsGestor,
+        deleteAppointmentAsGestor,
         rescheduleAppointmentAsGestor,
         updateAppointmentPaymentStatus,
         updateAppointmentStripeFields,

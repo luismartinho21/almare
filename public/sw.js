@@ -1,4 +1,4 @@
-const CACHE_NAME = 'almare-pwa-v29';
+const CACHE_NAME = 'almare-pwa-v30';
 const PRECACHE_URLS = [
   '/',
   '/privacy.html',

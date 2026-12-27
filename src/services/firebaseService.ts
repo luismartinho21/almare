@@ -553,6 +553,30 @@ export const cloudSaveAppointment = async (appointment: Appointment): Promise<bo
   }
 };
 
+export const cloudDeleteAppointment = async (
+  appointmentId: string,
+  linkedAppointmentId?: string
+): Promise<boolean> => {
+  if (!dbInstance || !isConnected) return false;
+  try {
+    const ops = [
+      deleteDoc(doc(dbInstance, 'appointments', appointmentId)),
+      deleteDoc(doc(dbInstance, 'bookedSlots', appointmentId)),
+    ];
+    if (linkedAppointmentId) {
+      ops.push(
+        deleteDoc(doc(dbInstance, 'appointments', linkedAppointmentId)),
+        deleteDoc(doc(dbInstance, 'bookedSlots', linkedAppointmentId))
+      );
+    }
+    await Promise.all(ops);
+    return true;
+  } catch (e) {
+    console.warn('[Firebase Cloud] Failed to delete appointment from cloud:', e);
+    return false;
+  }
+};
+
 /**
  * Atualiza atomicamente a marcação principal, o respetivo bookedSlot e (se existir)
  * a marcação parceira de Experiência a 2 numa única transação Firestore.

@@ -8,7 +8,8 @@ import {
   Modal,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { SalonBranch } from '../types';
+import { SalonBranch, Appointment } from '../types';
+import { GestorAppointmentDetailModal } from './GestorAppointmentDetailModal';
 import { Theme } from '../constants/theme';
 import { getTodayDateString, getOffsetDateString } from '../utils/scheduleHelper';
 
@@ -106,6 +107,9 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
   const [expandedHistoryKey, setExpandedHistoryKey] = useState<string | null>(null);
   const [resetModalVisible, setResetModalVisible] = useState<boolean>(false);
   const [isResetting, setIsResetting] = useState<boolean>(false);
+  const [detailTargetApp, setDetailTargetApp] = useState<Appointment | null>(null);
+  const [detailInitialEdit, setDetailInitialEdit] = useState<boolean>(false);
+  const [detailInitialRemove, setDetailInitialRemove] = useState<boolean>(false);
 
   // When branch is locked, force to initialBranch
   const activeBranch = lockBranch ? initialBranch : revenueBranch;
@@ -868,9 +872,15 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
           </View>
         ) : (
           filteredCompletedAppointments.map(app => (
-            <View
+            <TouchableOpacity
               key={app.id}
               style={[styles.receiptItem, isBeauty && styles.receiptItemBeauty]}
+              activeOpacity={0.85}
+              onPress={() => {
+                setDetailInitialEdit(false);
+                setDetailInitialRemove(false);
+                setDetailTargetApp(app);
+              }}
             >
               <View style={styles.receiptTopRow}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -934,8 +944,8 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                       }}
                     >
                       {app.paymentStatus === 'paid'
-                        ? `💳 Stripe 100% Online (${(app.amountPaid ?? app.servicePrice).toFixed(2)} €)`
-                        : `💳 Stripe Sinal: ${(app.amountPaid ?? app.servicePrice * 0.5).toFixed(2)} € • Salão: ${Math.max(0, app.servicePrice - (app.amountPaid ?? app.servicePrice * 0.5)).toFixed(2)} €`}
+                        ? `💳 Online 100% (${(app.amountPaid ?? app.servicePrice).toFixed(2)} €)`
+                        : `💳 Sinal Online: ${(app.amountPaid ?? app.servicePrice * 0.5).toFixed(2)} € • Salão: ${Math.max(0, app.servicePrice - (app.amountPaid ?? app.servicePrice * 0.5)).toFixed(2)} €`}
                     </Text>
                   )}
                   {app.notes ? (
@@ -943,6 +953,65 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                       Nota: &quot;{app.notes}&quot;
                     </Text>
                   ) : null}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    <TouchableOpacity
+                      style={{
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: isBeauty ? '#B8860B' : '#D4AF37',
+                        backgroundColor: isBeauty ? '#FAF5EB' : 'rgba(212, 175, 55, 0.14)',
+                      }}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: isBeauty ? '#92400E' : '#FDE68A' }}>
+                        🔍 Detalhes & Valores
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={{
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: isBeauty ? '#0284C7' : '#38BDF8',
+                        backgroundColor: isBeauty ? '#E0F2FE' : 'rgba(56, 189, 248, 0.14)',
+                      }}
+                      onPress={() => {
+                        setDetailInitialEdit(true);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: isBeauty ? '#0369A1' : '#7DD3FC' }}>
+                        ✏️ Editar
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={{
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: '#EF4444',
+                        backgroundColor: isBeauty ? '#FEE2E2' : 'rgba(239, 68, 68, 0.14)',
+                      }}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(true);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: isBeauty ? '#B91C1C' : '#FCA5A5' }}>
+                        🗑️ Remover
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
                 <View style={[styles.receiptPriceBox, isBeauty && styles.receiptPriceBoxBeauty]}>
@@ -951,7 +1020,7 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
                   </Text>
                 </View>
               </View>
-            </View>
+            </TouchableOpacity>
           ))
         )}
       </View>
@@ -1127,6 +1196,19 @@ export const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
           </View>
         </View>
       </Modal>
+
+      <GestorAppointmentDetailModal
+        visible={Boolean(detailTargetApp)}
+        appointment={detailTargetApp}
+        variant={isBeauty ? 'beauty' : 'dark'}
+        initialEditing={detailInitialEdit}
+        initialConfirmRemove={detailInitialRemove}
+        onClose={() => {
+          setDetailTargetApp(null);
+          setDetailInitialEdit(false);
+          setDetailInitialRemove(false);
+        }}
+      />
     </View>
   );
 };

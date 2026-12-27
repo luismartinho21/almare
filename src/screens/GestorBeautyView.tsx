@@ -37,6 +37,7 @@ import { ZoneConfigSection } from '../components/ZoneConfigSection';
 import { CancelRefundModal } from '../components/CancelRefundModal';
 import { GestorRescheduleModal } from '../components/GestorRescheduleModal';
 import { GestorAgendaCalendar } from '../components/GestorAgendaCalendar';
+import { GestorAppointmentDetailModal } from '../components/GestorAppointmentDetailModal';
 import { getStripePaymentBadgeInfo } from '../services/stripeService';
 import { getTodayDateString, getOffsetDateString, getStaffShiftType } from '../utils/scheduleHelper';
 
@@ -78,6 +79,9 @@ export const GestorBeautyView: React.FC = () => {
   const [highlightedAppointmentId, setHighlightedAppointmentId] = useState<string | null>(null);
   const [cancelTargetApp, setCancelTargetApp] = useState<Appointment | null>(null);
   const [rescheduleTargetApp, setRescheduleTargetApp] = useState<Appointment | null>(null);
+  const [detailTargetApp, setDetailTargetApp] = useState<Appointment | null>(null);
+  const [detailInitialEdit, setDetailInitialEdit] = useState<boolean>(false);
+  const [detailInitialRemove, setDetailInitialRemove] = useState<boolean>(false);
   const mainScrollRef = useRef<ScrollView>(null);
   const [dateFilter, setDateFilter] = useState<'today' | 'custom' | 'past' | 'future' | 'all'>('today');
   const [customDate, setCustomDate] = useState<string>(getTodayDateString());
@@ -840,6 +844,11 @@ export const GestorBeautyView: React.FC = () => {
                 branch="beauty"
                 appointments={appointments}
                 staff={staff}
+                onSelectAppointment={app => {
+                  setDetailInitialEdit(false);
+                  setDetailInitialRemove(false);
+                  setDetailTargetApp(app);
+                }}
                 onReschedule={app => setRescheduleTargetApp(app)}
                 onComplete={app => updateAppointmentStatus(app.id, 'completed')}
                 onCancel={app => setCancelTargetApp(app)}
@@ -1072,6 +1081,14 @@ export const GestorBeautyView: React.FC = () => {
                   key={app.id}
                   style={[styles.appCard, isHighlighted && styles.appCardHighlighted]}
                 >
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() => {
+                      setDetailInitialEdit(false);
+                      setDetailInitialRemove(false);
+                      setDetailTargetApp(app);
+                    }}
+                  >
                   <View style={styles.appCardHeader}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <View style={styles.timeBadge}>
@@ -1111,13 +1128,23 @@ export const GestorBeautyView: React.FC = () => {
 
                   <Text style={styles.clientName}>{app.clientName}</Text>
                   <Text style={styles.clientPhone}>{app.clientPhone}</Text>
+                  </TouchableOpacity>
 
                   <View style={styles.detailsBox}>
-                    <Text style={styles.serviceName}>{app.serviceName}</Text>
-                    <Text style={styles.staffName}>Especialista: {app.staffName}</Text>
-                    <Text style={styles.priceDuration}>
-                      {app.servicePrice} € • {app.serviceDuration} min • Data: {app.date}
-                    </Text>
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={styles.serviceName}>{app.serviceName}</Text>
+                      <Text style={styles.staffName}>Especialista: {app.staffName}</Text>
+                      <Text style={styles.priceDuration}>
+                        {Number(app.servicePrice || 0).toFixed(2)} € • {app.serviceDuration} min • Data: {app.date}
+                      </Text>
+                    </TouchableOpacity>
                     {(() => {
                       const stripeBadge = getStripePaymentBadgeInfo(app);
                       if (!stripeBadge) return null;
@@ -1288,10 +1315,48 @@ export const GestorBeautyView: React.FC = () => {
                   </View>
 
                   {/* Action Buttons */}
-                  <View style={styles.actionsRow}>
+                  <View style={[styles.actionsRow, { flexWrap: 'wrap', gap: 6 }]}>
+                    <TouchableOpacity
+                      style={[
+                        styles.notifyBtn,
+                        {
+                          backgroundColor: '#FAF5EB',
+                          borderWidth: 1,
+                          borderColor: '#B8860B',
+                          marginLeft: 0,
+                        },
+                      ]}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={[styles.notifyBtnText, { color: '#92400E' }]}>🔍 Detalhes & Valores</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.notifyBtn,
+                        {
+                          backgroundColor: '#E0F2FE',
+                          borderWidth: 1,
+                          borderColor: '#0284C7',
+                          marginLeft: 0,
+                        },
+                      ]}
+                      onPress={() => {
+                        setDetailInitialEdit(true);
+                        setDetailInitialRemove(false);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={[styles.notifyBtnText, { color: '#0369A1' }]}>✏️ Editar</Text>
+                    </TouchableOpacity>
+
                     {app.status === 'confirmed' && (
                       <TouchableOpacity
-                        style={styles.notifyBtn}
+                        style={[styles.notifyBtn, { marginLeft: 0 }]}
                         onPress={() => {
                           const url = getGestorNotifyClientWhatsAppUrl(app, 'Almare Beauty Salon');
                           Linking.openURL(url);
@@ -1303,7 +1368,7 @@ export const GestorBeautyView: React.FC = () => {
 
                     {app.status === 'confirmed' && (
                       <TouchableOpacity
-                        style={[styles.notifyBtn, { borderColor: '#B8860B', backgroundColor: '#FEF3C7' }]}
+                        style={[styles.notifyBtn, { borderColor: '#B8860B', borderWidth: 1, backgroundColor: '#FEF3C7', marginLeft: 0 }]}
                         onPress={() => setRescheduleTargetApp(app)}
                       >
                         <Text style={[styles.notifyBtnText, { color: '#92400E' }]}>📅 Remarcar</Text>
@@ -1312,7 +1377,7 @@ export const GestorBeautyView: React.FC = () => {
 
                     {app.status === 'confirmed' && (
                       <TouchableOpacity
-                        style={styles.completeBtn}
+                        style={[styles.completeBtn, { marginLeft: 0 }]}
                         onPress={() => updateAppointmentStatus(app.id, 'completed')}
                       >
                         <Text style={styles.completeBtnText}>Concluir</Text>
@@ -1321,12 +1386,31 @@ export const GestorBeautyView: React.FC = () => {
 
                     {app.status !== 'cancelled' && (
                       <TouchableOpacity
-                        style={styles.cancelBtn}
+                        style={[styles.cancelBtn, { marginLeft: 0 }]}
                         onPress={() => setCancelTargetApp(app)}
                       >
                         <Text style={styles.cancelBtnText}>Cancelar</Text>
                       </TouchableOpacity>
                     )}
+
+                    <TouchableOpacity
+                      style={[
+                        styles.cancelBtn,
+                        {
+                          backgroundColor: '#FEE2E2',
+                          borderWidth: 1,
+                          borderColor: '#EF4444',
+                          marginLeft: 0,
+                        },
+                      ]}
+                      onPress={() => {
+                        setDetailInitialEdit(false);
+                        setDetailInitialRemove(true);
+                        setDetailTargetApp(app);
+                      }}
+                    >
+                      <Text style={[styles.cancelBtnText, { color: '#B91C1C' }]}>🗑️ Remover</Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
                 );
@@ -2578,6 +2662,21 @@ export const GestorBeautyView: React.FC = () => {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <GestorAppointmentDetailModal
+        visible={Boolean(detailTargetApp)}
+        appointment={detailTargetApp}
+        variant="beauty"
+        initialEditing={detailInitialEdit}
+        initialConfirmRemove={detailInitialRemove}
+        onClose={() => {
+          setDetailTargetApp(null);
+          setDetailInitialEdit(false);
+          setDetailInitialRemove(false);
+        }}
+        onOpenReschedule={app => setRescheduleTargetApp(app)}
+        onOpenCancelRefund={app => setCancelTargetApp(app)}
+      />
     </View>
   );
 };
