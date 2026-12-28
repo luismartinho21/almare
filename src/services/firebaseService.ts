@@ -174,6 +174,44 @@ export const getFirebaseIdToken = async (): Promise<string | null> => {
   }
 };
 
+export const getCurrentAuthClaimRole = async (): Promise<string | null> => {
+  try {
+    if (!authInstance && appInstance) {
+      authInstance = getAuth(appInstance);
+    }
+    const user = authInstance?.currentUser;
+    if (!user) return null;
+    const tokenResult = await user.getIdTokenResult();
+    return typeof tokenResult?.claims?.role === 'string' ? tokenResult.claims.role : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Garante que a sessão Firebase Auth tem o token customizado de Gestor/Admin ativo
+ * (essencial na App Mobile nativa onde a memória do Auth não persiste entre reinícios ou trocas de perfil).
+ */
+export const ensureManagerFirebaseAuth = async (
+  targetRole: 'admin' | 'gestor_barber' | 'gestor_beauty',
+  fallbackPin?: string,
+  apiBaseUrl?: string
+): Promise<boolean> => {
+  const activeClaimRole = await getCurrentAuthClaimRole();
+  if (
+    activeClaimRole === 'admin' ||
+    activeClaimRole === 'gestor_barber' ||
+    activeClaimRole === 'gestor_beauty'
+  ) {
+    return true;
+  }
+  if (!fallbackPin || !fallbackPin.trim()) {
+    return false;
+  }
+  const authRes = await signInWithServerPin(fallbackPin.trim(), apiBaseUrl);
+  return Boolean(authRes.ok);
+};
+
 export const signOutFirebaseAuth = async (): Promise<void> => {
   try {
     if (authInstance?.currentUser) {
@@ -553,28 +591,62 @@ export const cloudSaveAppointment = async (appointment: Appointment): Promise<bo
   }
 };
 
-export const cloudDeleteAppointment = async (
-  appointmentId: string,
-  linkedAppointmentId?: string
+export const cloudDeleteAppointmentsBatch = async (
+  appointmentIds: string[],
+  apiBaseUrl?: string
 ): Promise<boolean> => {
+  const uniqueIds = Array.from(new Set(appointmentIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return true;
   if (!dbInstance || !isConnected) return false;
+
+  // 1. Tenta eliminação direta via Firestore SDK
   try {
-    const ops = [
-      deleteDoc(doc(dbInstance, 'appointments', appointmentId)),
-      deleteDoc(doc(dbInstance, 'bookedSlots', appointmentId)),
-    ];
-    if (linkedAppointmentId) {
+    const ops: Promise<void>[] = [];
+    for (const id of uniqueIds) {
       ops.push(
-        deleteDoc(doc(dbInstance, 'appointments', linkedAppointmentId)),
-        deleteDoc(doc(dbInstance, 'bookedSlots', linkedAppointmentId))
+        deleteDoc(doc(dbInstance, 'appointments', id)),
+        deleteDoc(doc(dbInstance, 'bookedSlots', id))
       );
     }
     await Promise.all(ops);
     return true;
-  } catch (e) {
-    console.warn('[Firebase Cloud] Failed to delete appointment from cloud:', e);
+  } catch (directErr) {
+    console.warn('[Firebase Cloud] Direct Firestore delete failed, trying server API fallback:', directErr);
+  }
+
+  // 2. Fallback garantido via Cloud Function Admin SDK (/gestor-delete-appointments)
+  try {
+    const idToken = await getFirebaseIdToken();
+    if (!idToken) return false;
+    const base = (
+      apiBaseUrl && apiBaseUrl.trim() && apiBaseUrl.includes('cloudfunctions.net')
+        ? apiBaseUrl
+        : DEFAULT_AUTH_API_BASE_URL
+    ).replace(/\/+$/, '');
+    const resp = await fetch(`${base}/gestor-delete-appointments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ appointmentIds: uniqueIds }),
+    });
+    const payload = await resp.json().catch(() => ({}));
+    return Boolean(resp.ok && payload?.ok);
+  } catch (apiErr) {
+    console.warn('[Firebase Cloud] Server delete fallback also failed:', apiErr);
     return false;
   }
+};
+
+export const cloudDeleteAppointment = async (
+  appointmentId: string,
+  linkedAppointmentId?: string,
+  apiBaseUrl?: string
+): Promise<boolean> => {
+  const ids = [appointmentId];
+  if (linkedAppointmentId) ids.push(linkedAppointmentId);
+  return cloudDeleteAppointmentsBatch(ids, apiBaseUrl);
 };
 
 /**

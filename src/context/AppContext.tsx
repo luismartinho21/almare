@@ -43,6 +43,8 @@ import {
   subscribeToCloudConfig,
   cloudSaveAppointment,
   cloudDeleteAppointment,
+  cloudDeleteAppointmentsBatch,
+  ensureManagerFirebaseAuth,
   cloudRescheduleAppointmentAtomic,
   generateNextSimpleAppointmentId,
   cloudSaveService,
@@ -121,6 +123,7 @@ interface AppContextType {
     >
   ) => Promise<boolean>;
   deleteAppointmentAsGestor: (id: string) => Promise<boolean>;
+  deleteClientAppointmentsAsGestor: (appointmentIds: string[]) => Promise<boolean>;
   rescheduleAppointmentAsGestor: (
     appointmentId: string,
     params: { date: string; timeSlot: string; staffId?: string }
@@ -434,7 +437,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAppointments(merged);
       }, today);
     } else {
-      loadAppointments().then(currentApps => {
+      const startManagerAppointmentsStream = async () => {
+        // Garante sessão Firebase Auth com custom claims na App Mobile & Web
+        if (role === 'admin' || role === 'gestor_barber' || role === 'gestor_beauty') {
+          const fallbackPin =
+            role === 'admin'
+              ? config.pins?.adminPin
+              : role === 'gestor_barber'
+              ? config.pins?.gestorBarberPin
+              : config.pins?.gestorBeautyPin;
+          await ensureManagerFirebaseAuth(role, fallbackPin, config.paymentApiBaseUrl);
+        }
+
+        const currentApps = await loadAppointments();
         if (!active) return;
         setAppointments(currentApps);
         unsub = subscribeToCloudAppointments((items, newlyAdded, paymentReported) => {
@@ -503,7 +518,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         }, currentApps);
-      });
+      };
+      startManagerAppointmentsStream();
     }
 
     return () => {
@@ -1007,9 +1023,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return okMain || !cloudConnected;
   };
 
+  const ensureActiveGestorAuth = async (): Promise<void> => {
+    const r = roleRef.current;
+    if (r === 'admin' || r === 'gestor_barber' || r === 'gestor_beauty') {
+      const fallbackPin =
+        r === 'admin'
+          ? config.pins?.adminPin
+          : r === 'gestor_barber'
+          ? config.pins?.gestorBarberPin
+          : config.pins?.gestorBeautyPin;
+      await ensureManagerFirebaseAuth(r, fallbackPin, config.paymentApiBaseUrl);
+    }
+  };
+
   const deleteAppointmentAsGestor = async (id: string): Promise<boolean> => {
     const targetItem = appointments.find(a => a.id === id);
     const linkedId = targetItem?.linkedAppointmentId;
+
+    await ensureActiveGestorAuth();
+    if (cloudConnected) {
+      const okCloud = await cloudDeleteAppointment(id, linkedId, config.paymentApiBaseUrl);
+      if (!okCloud) {
+        return false;
+      }
+    }
 
     const updatedList = appointments.filter(
       a => a.id !== id && (!linkedId || a.id !== linkedId)
@@ -1024,8 +1061,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dismissGestorBookingAlert(targetItem.branch, id);
     }
 
-    const okCloud = await cloudDeleteAppointment(id, linkedId);
-    return okCloud || !cloudConnected;
+    return true;
+  };
+
+  const deleteClientAppointmentsAsGestor = async (appointmentIds: string[]): Promise<boolean> => {
+    const baseIds = Array.from(new Set(appointmentIds.filter(Boolean)));
+    if (baseIds.length === 0) return true;
+
+    const allTargetIds = new Set<string>(baseIds);
+    for (const id of baseIds) {
+      const found = appointments.find(a => a.id === id);
+      if (found?.linkedAppointmentId) {
+        allTargetIds.add(found.linkedAppointmentId);
+      }
+    }
+    const targetArray = Array.from(allTargetIds);
+
+    await ensureActiveGestorAuth();
+    if (cloudConnected) {
+      const okCloud = await cloudDeleteAppointmentsBatch(targetArray, config.paymentApiBaseUrl);
+      if (!okCloud) {
+        return false;
+      }
+    }
+
+    const updatedList = appointments.filter(a => !allTargetIds.has(a.id));
+    await saveAppointments(updatedList);
+    setAppointments(updatedList);
+    for (const targetId of allTargetIds) {
+      ownSessionBookingsRef.current.delete(targetId);
+      const found = appointments.find(a => a.id === targetId);
+      if (found) {
+        dismissGestorBookingAlert(found.branch, targetId);
+      }
+    }
+
+    return true;
   };
 
   const updateAppointmentReminder = async (id: string, reminderEnabled: boolean) => {
@@ -1201,6 +1272,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateAppointmentStatus,
         updateAppointmentDetailsAsGestor,
         deleteAppointmentAsGestor,
+        deleteClientAppointmentsAsGestor,
         rescheduleAppointmentAsGestor,
         updateAppointmentPaymentStatus,
         updateAppointmentStripeFields,

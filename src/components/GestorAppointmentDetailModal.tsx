@@ -212,7 +212,11 @@ export const GestorAppointmentDetailModal: React.FC<
     setSaving(true);
     setErrorMsg(null);
     try {
-      await deleteAppointmentAsGestor(liveApp.id);
+      const ok = await deleteAppointmentAsGestor(liveApp.id);
+      if (!ok) {
+        setErrorMsg('Não foi possível apagar na nuvem. Verifique a ligação à internet e tente novamente.');
+        return;
+      }
       setConfirmRemove(false);
       onClose();
     } catch {

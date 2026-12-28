@@ -611,6 +611,68 @@ const handleVerifyPin = async (req: Request, res: Response): Promise<void> => {
 };
 
 // =============================================================================
+// 5. POST /gestor-delete-appointments — Eliminação física garantida (Admin SDK)
+//    Suporta eliminação de 1 marcação ou todas as marcações de um cliente na App & Web
+// =============================================================================
+const handleGestorDeleteAppointments = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authRes = await verifyAuthToken(req, ['admin', 'gestor_barber', 'gestor_beauty']);
+    if (!authRes.ok) {
+      res.status(authRes.status).json({ ok: false, error: authRes.error });
+      return;
+    }
+
+    const rawIds = req.body?.appointmentIds;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      res.status(400).json({ ok: false, error: 'appointmentIds é obrigatório.' });
+      return;
+    }
+
+    const cleanIds = Array.from(
+      new Set(
+        rawIds
+          .filter((x: unknown): x is string => typeof x === 'string')
+          .map(x => x.trim())
+          .filter(x => x.length > 0 && x.length <= 150)
+      )
+    ).slice(0, 200);
+
+    if (cleanIds.length === 0) {
+      res.status(400).json({ ok: false, error: 'Nenhum ID válido fornecido.' });
+      return;
+    }
+
+    // Descobre eventuais vagas parceiras (linkedAppointmentId) antes de apagar
+    const allTargetIds = new Set<string>(cleanIds);
+    const refs = cleanIds.map(id => db.collection('appointments').doc(id));
+    const snaps = await db.getAll(...refs);
+    for (const snap of snaps) {
+      if (!snap.exists) continue;
+      const data = snap.data() as AppointmentDoc;
+      if (data.linkedAppointmentId && typeof data.linkedAppointmentId === 'string') {
+        allTargetIds.add(data.linkedAppointmentId);
+      }
+    }
+
+    const batch = db.batch();
+    for (const targetId of allTargetIds) {
+      batch.delete(db.collection('appointments').doc(targetId));
+      batch.delete(db.collection('bookedSlots').doc(targetId));
+    }
+    await batch.commit();
+
+    res.status(200).json({
+      ok: true,
+      deletedCount: allTargetIds.size,
+      deletedIds: Array.from(allTargetIds),
+    });
+  } catch (err: unknown) {
+    logger.error('[gestor-delete-appointments] Error:', err);
+    res.status(500).json({ ok: false, error: 'Erro interno ao remover marcações.' });
+  }
+};
+
+// =============================================================================
 // EXPRESS ROUTER UNIFICADO + EXPORTAÇÃO CLOUD FUNCTIONS V2
 // Base URL em produção:
 //   https://europe-west1-almare-553e8.cloudfunctions.net/stripeApi
@@ -653,6 +715,7 @@ app.get('/health', (_req, res) => {
 app.post('/create-checkout-session', handleCreateCheckoutSession);
 app.post('/refund-deposit', handleRefundDeposit);
 app.post('/verify-pin', handleVerifyPin);
+app.post('/gestor-delete-appointments', handleGestorDeleteAppointments);
 app.post('/client-lookup-appointment', createClientLookupHandler(db));
 app.post('/client-reschedule-appointment', createClientRescheduleHandler(db));
 

@@ -7,6 +7,9 @@ import {
   StyleSheet,
   Linking,
   ScrollView,
+  Modal,
+  Pressable,
+  ActivityIndicator,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { Appointment, SalonBranch } from '../types';
@@ -84,6 +87,7 @@ export const ClientsDirectory: React.FC<ClientsDirectoryProps> = ({ branch, acce
     config,
     updateAppointmentStatus,
     updateAppointmentStripeFields,
+    deleteClientAppointmentsAsGestor,
   } = useApp();
   const isBeauty = branch === 'beauty';
   const resolvedAccent = accentColor || (isBeauty ? '#B8860B' : '#D4AF37');
@@ -99,6 +103,33 @@ export const ClientsDirectory: React.FC<ClientsDirectoryProps> = ({ branch, acce
   const [detailInitialRemove, setDetailInitialRemove] = useState<boolean>(false);
   const [rescheduleTargetApp, setRescheduleTargetApp] = useState<Appointment | null>(null);
   const [cancelTargetApp, setCancelTargetApp] = useState<Appointment | null>(null);
+  const [clientToDelete, setClientToDelete] = useState<ClientRow | null>(null);
+  const [deletingClient, setDeletingClient] = useState<boolean>(false);
+  const [deleteClientError, setDeleteClientError] = useState<string | null>(null);
+
+  const handleConfirmDeleteClient = async () => {
+    if (!clientToDelete) return;
+    setDeletingClient(true);
+    setDeleteClientError(null);
+    try {
+      const ids = clientToDelete.bookings.map(b => b.id);
+      const ok = await deleteClientAppointmentsAsGestor(ids);
+      if (!ok) {
+        setDeleteClientError(
+          'Não foi possível apagar na nuvem. Verifique a ligação à internet e tente novamente.'
+        );
+        return;
+      }
+      if (expandedClientKey === clientToDelete.key) {
+        setExpandedClientKey(null);
+      }
+      setClientToDelete(null);
+    } catch {
+      setDeleteClientError('Erro ao apagar o cliente. Tente novamente.');
+    } finally {
+      setDeletingClient(false);
+    }
+  };
 
   const clients = useMemo<ClientRow[]>(() => {
     const map = new Map<
@@ -744,9 +775,8 @@ export const ClientsDirectory: React.FC<ClientsDirectoryProps> = ({ branch, acce
                         },
                       ]}
                       onPress={() => {
-                        setDetailInitialEdit(false);
-                        setDetailInitialRemove(true);
-                        setDetailTargetApp(latestBooking);
+                        setDeleteClientError(null);
+                        setClientToDelete(c);
                       }}
                     >
                       <Text
@@ -755,7 +785,7 @@ export const ClientsDirectory: React.FC<ClientsDirectoryProps> = ({ branch, acce
                           { color: isBeauty ? '#B91C1C' : '#FCA5A5' },
                         ]}
                       >
-                        🗑️ Remover
+                        🗑️ Apagar Cliente
                       </Text>
                     </TouchableOpacity>
                   </>
@@ -962,6 +992,94 @@ export const ClientsDirectory: React.FC<ClientsDirectoryProps> = ({ branch, acce
         }}
         onClose={() => setCancelTargetApp(null)}
       />
+
+      {/* Modal de Confirmação para Apagar Cliente Completo (Web + App Mobile) */}
+      <Modal
+        visible={Boolean(clientToDelete)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !deletingClient && setClientToDelete(null)}
+      >
+        <View style={styles.deleteModalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => !deletingClient && setClientToDelete(null)}
+          />
+          {clientToDelete && (
+            <View
+              style={[
+                styles.deleteModalCard,
+                isBeauty && styles.deleteModalCardBeauty,
+              ]}
+            >
+              <Text style={styles.deleteModalTitle}>
+                🗑️ Apagar Cliente da Lista?
+              </Text>
+              <Text
+                style={[
+                  styles.deleteModalClientName,
+                  isBeauty && { color: '#111827' },
+                ]}
+              >
+                {clientToDelete.name}{' '}
+                {clientToDelete.phone ? `(${clientToDelete.phone})` : ''}
+              </Text>
+              <Text
+                style={[
+                  styles.deleteModalSub,
+                  isBeauty && { color: '#4B5563' },
+                ]}
+              >
+                Esta ação remove definitivamente{' '}
+                {clientToDelete.bookings.length === 1
+                  ? 'a marcação registada'
+                  : `todas as ${clientToDelete.bookings.length} marcações registadas`}{' '}
+                deste cliente da agenda e da base de dados (Web e App).
+              </Text>
+
+              {deleteClientError ? (
+                <View style={styles.deleteErrorBanner}>
+                  <Text style={styles.deleteErrorText}>⚠️ {deleteClientError}</Text>
+                </View>
+              ) : null}
+
+              <View style={styles.deleteModalActions}>
+                <TouchableOpacity
+                  style={[
+                    styles.deleteCancelBtn,
+                    isBeauty && { borderColor: '#D1D5DB', backgroundColor: '#F3F4F6' },
+                  ]}
+                  onPress={() => setClientToDelete(null)}
+                  disabled={deletingClient}
+                >
+                  <Text
+                    style={[
+                      styles.deleteCancelBtnText,
+                      isBeauty && { color: '#374151' },
+                    ]}
+                  >
+                    Cancelar
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.deleteConfirmBtn}
+                  onPress={handleConfirmDeleteClient}
+                  disabled={deletingClient}
+                >
+                  {deletingClient ? (
+                    <ActivityIndicator color="#FFF" size="small" />
+                  ) : (
+                    <Text style={styles.deleteConfirmBtnText}>
+                      Sim, Apagar Tudo
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -1298,5 +1416,91 @@ const styles = StyleSheet.create({
   miniBtnText: {
     fontSize: 10.5,
     fontWeight: '800',
+  },
+  deleteModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  deleteModalCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#16161E',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#EF4444',
+  },
+  deleteModalCardBeauty: {
+    backgroundColor: '#FAF7F2',
+    borderColor: '#EF4444',
+  },
+  deleteModalTitle: {
+    color: '#EF4444',
+    fontSize: 16,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  deleteModalClientName: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  deleteModalSub: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 18,
+  },
+  deleteErrorBanner: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+  },
+  deleteErrorText: {
+    color: '#EF4444',
+    fontSize: 11.5,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  deleteModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+  },
+  deleteCancelBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#3F3F52',
+    backgroundColor: '#232330',
+    alignItems: 'center',
+  },
+  deleteCancelBtnText: {
+    color: '#E4E4E7',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  deleteConfirmBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteConfirmBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '900',
   },
 });
