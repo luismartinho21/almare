@@ -100,7 +100,7 @@
         });
         window.addEventListener('load', function () {
           navigator.serviceWorker
-            .register('/sw.js?v=34', { updateViaCache: 'none' })
+            .register('/sw.js?v=35', { updateViaCache: 'none' })
             .then(function (reg) {
               reg.update().catch(function () {});
               if (reg.waiting) {
@@ -121,6 +121,6 @@
         window.dispatchEvent(new CustomEvent('almare-app-installed'));
       });
     </script>
-  <script src="/_expo/static/js/web/index-e18611f7bc6fbc7c0dc27aa1935aa7ed.js" defer></script>
+  <script src="/_expo/static/js/web/index-e20a76694884ac9855196f005d4e2809.js" defer></script>
 </body>
 </html>
